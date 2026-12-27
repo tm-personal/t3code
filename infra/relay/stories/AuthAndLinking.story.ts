@@ -549,6 +549,28 @@ describe("Spec: Auth, Linking, DPoP, and Headless Host Enrollment", () => {
     },
   );
 
+  it.effect(
+    "stops accepting a revoked host credential within 30 seconds, even while in use",
+    () => {
+      const owner = Story.User.ref("user_revoked");
+      const box = Story.Host.ref("env-revoked");
+      return story(
+        Story.User.link(owner, box, { managedTunnelsEnabled: false }),
+        Story.Host.publishActivity(box, "thread-a"),
+        Story.ok(),
+        Story.User.unlink(owner, box),
+        Story.ok(),
+        // Using the shared entry must not extend it.
+        Story.advance("20 seconds"),
+        Story.Host.publishActivity(box, "thread-a"),
+        Story.ok(),
+        Story.advance("10 seconds"),
+        Story.Host.publishActivity(box, "thread-a"),
+        Story.status(401),
+      );
+    },
+  );
+
   it.effect("shares list lookups but rechecks verified addresses before decisions", () => {
     const owner = Story.User.ref("user_list", { email: "owner@example.test" });
     const box = Story.Host.ref("env-list");
