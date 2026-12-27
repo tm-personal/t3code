@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as DpopProofs from "../src/auth/DpopProofs.ts";
 import * as EnvironmentCredentials from "../src/environments/EnvironmentCredentials.ts";
 import * as HostRequests from "../src/environments/HostRequests.ts";
 import * as RelaySchema from "../src/persistence/schema.ts";
@@ -207,22 +208,37 @@ describe("Spec: Auth, Linking, DPoP, and Headless Host Enrollment", () => {
         Story.cron(),
         Story.User.checkStatus(alice, box, { dpop, replayLast: true }),
         Story.status(401),
-
-        // A connect that verified this proof just before it expired may still be about to spend it,
-        // so pruning keeps the row past expiry (at 551 s; this is 580 s).
-        Story.advance("270 seconds"),
-        Story.cron(),
-        Story.expect("the expired proof is still recorded as spent", ({ ctx }) =>
-          Effect.promise(() =>
-            ctx.db
-              .select()
-              .from(RelaySchema.relayDpopProofs)
-              .where(eq(RelaySchema.relayDpopProofs.jti, "future-jti-1")),
-          ).pipe(Effect.map((rows) => expect(rows).toHaveLength(1))),
-        ),
       );
     },
   );
+
+  it.effect("refuses a second spend of one proof even after cleanup ran in between", () => {
+    const proof = {
+      thumbprint: "thumbprint",
+      jti: "slow-connect",
+      iat: 0,
+      expiresAt: DateTime.makeUnsafe(Story.DEFAULT_START_TIME + 1_000),
+    };
+    const spend = Effect.flatMap(DpopProofs.DpopProofReplay, (proofs) => proofs.spend(proof));
+    const isSpent = Story.expect("the proof is still recorded as spent", ({ ctx }) =>
+      Effect.promise(() => ctx.db.select().from(RelaySchema.relayDpopProofs)).pipe(
+        Effect.map((rows) => expect(rows.map((row) => row.jti)).toEqual([proof.jti])),
+      ),
+    );
+    return story(
+      // Two connects verified the proof; the first one spends it.
+      Story.do("first spend", ({ ctx }) => ctx.run(spend)),
+      // The proof expires, and cleanup runs before the second connect's machine answers.
+      Story.advance("9 seconds"),
+      Story.cron(),
+      isSpent,
+      Story.do("second spend", ({ ctx }) =>
+        ctx
+          .run(Effect.flip(spend))
+          .pipe(Effect.map((error) => expect(error).toMatchObject({ _tag: "DpopProofRejected" }))),
+      ),
+    );
+  });
 
   it.effect(
     "caches environment credential acceptances for 30s and rejections for minutes, and prunes old revoked credentials",

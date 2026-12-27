@@ -134,6 +134,15 @@ export type EnvironmentConnectorError =
   | EnvironmentLinks.EnvironmentLinkLookupPersistenceError;
 
 const ENVIRONMENT_MINT_REQUEST_TIMEOUT_MS = 10_000;
+
+// Connect spends a proof only after the machine answers, so simultaneous uses of one proof could
+// each make the machine mint a credential. Clients sign a new proof for every request.
+export const CONNECT_PROOF_RATE_LIMIT = { limit: 1, periodSeconds: 60 } as const;
+
+export class ConnectProofRateLimiter extends Context.Service<
+  ConnectProofRateLimiter,
+  { readonly allow: (proofKey: string) => Effect.Effect<boolean> }
+>()("t3code-relay/environments/EnvironmentConnector/ConnectProofRateLimiter") {}
 const ENVIRONMENT_HEALTH_CLOCK_SKEW_MILLIS = 60 * 1_000;
 
 export class EnvironmentConnector extends Context.Service<
@@ -706,7 +715,10 @@ const make = Effect.gen(function* () {
           operation: "connect",
         });
       }
-      yield* dpopProofs.spend(clientProof);
+      yield* dpopProofs.spend(clientProof).pipe(
+        // The machine minted a credential that nobody receives.
+        Effect.tapError(() => Effect.annotateCurrentSpan({ "relay.connect.unspent_mint": true })),
+      );
       return {
         environmentId: link.environmentId,
         endpoint,

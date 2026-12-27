@@ -68,7 +68,7 @@ export class DpopProofReplay extends Context.Service<
   {
     /** Leaves the proof unspent: the caller must `spend` it before returning anything it guards. */
     readonly verify: (input: DpopProofInput) => Effect.Effect<VerifiedDpopProof, DpopProofRejected>;
-    /** Fails as `replayed` when the proof was already spent. */
+    /** Fails when the proof was already spent, or expired since it was verified. */
     readonly spend: (
       proof: VerifiedDpopProof,
     ) => Effect.Effect<void, DpopProofRejected | DpopProofReplayPersistenceError>;
@@ -85,8 +85,8 @@ export class DpopProofReplay extends Context.Service<
   }
 >()("t3code-relay/auth/DpopProofs/DpopProofReplay") {}
 
-// A request can verify a proof just before it expires and spend it when the machine answers. Rows
-// outlive that wait, which the 9 second request deadline bounds, or the proof could be spent twice.
+// `spend` checks expiry before it writes, and a busy database can delay that write. Rows outlive any
+// request, which its 9 second deadline bounds, or a pruned proof could be spent twice.
 const SPENT_PROOF_RETENTION_SECONDS = 60;
 
 const make = Effect.gen(function* () {
@@ -167,6 +167,10 @@ const make = Effect.gen(function* () {
 
   const spend: DpopProofReplay["Service"]["spend"] = Effect.fn("relay.dpop_proofs.spend")(
     function* (proof) {
+      const now = yield* DateTime.now;
+      if (now.epochMilliseconds >= proof.expiresAt.epochMilliseconds) {
+        return yield* new DpopProofRejected({ code: "time_window" });
+      }
       if (yield* consume(proof)) return;
       yield* Effect.logWarning("relay dpop proof replay rejected", {
         thumbprint: proof.thumbprint,

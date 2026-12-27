@@ -1364,6 +1364,7 @@ export const layerDpopClientApi = HttpApiBuilder.group(
   "dpopClient",
   Effect.fnUntraced(function* (handlers) {
     const connector = yield* EnvironmentConnector.EnvironmentConnector;
+    const proofLimiter = yield* EnvironmentConnector.ConnectProofRateLimiter;
     const dpopProofs = yield* DpopProofs.DpopProofReplay;
     return handlers
       .handle(
@@ -1383,6 +1384,9 @@ export const layerDpopClientApi = HttpApiBuilder.group(
               expectedThumbprint: proofKeyThumbprint,
               expectedAccessToken: token,
             }).pipe(Effect.provideService(DpopProofs.DpopProofReplay, dpopProofs));
+            if (!(yield* proofLimiter.allow(`${clientProof.thumbprint}:${clientProof.jti}`))) {
+              return yield* new DpopProofs.DpopProofRejected({ code: "replayed" });
+            }
             return yield* connector.connect({
               userId,
               environmentId: params.environmentId,

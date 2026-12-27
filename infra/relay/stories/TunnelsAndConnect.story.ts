@@ -53,6 +53,11 @@ describe("Spec: Managed Tunnels, Connect, Limits, T3 Chat, and Reaper", () => {
         Story.Host.respondWith(box, { offline: true }),
         Story.User.connect(alice, box, { dpop, replayLast: true }),
         Story.status(401),
+        // The limiter allows one connect per proof at a time, before any database or host work.
+        Story.External.setRateLimit("allowConnectProof", () => false),
+        Story.User.connect(alice, box, { dpop }),
+        Story.status(401),
+        Story.External.setRateLimit("allowConnectProof", () => true),
         // A failed connect leaves its proof unspent; it then works once.
         Story.User.connect(alice, box, { dpop, jti: failedJti }),
         Story.status(502),
