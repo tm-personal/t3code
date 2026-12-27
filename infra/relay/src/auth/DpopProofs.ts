@@ -85,6 +85,10 @@ export class DpopProofReplay extends Context.Service<
   }
 >()("t3code-relay/auth/DpopProofs/DpopProofReplay") {}
 
+// A request can verify a proof just before it expires and spend it when the machine answers. Rows
+// outlive that wait, which the 9 second request deadline bounds, or the proof could be spent twice.
+const SPENT_PROOF_RETENTION_SECONDS = 60;
+
 const make = Effect.gen(function* () {
   const db = yield* RelayDb.RelayDb;
 
@@ -184,17 +188,19 @@ const make = Effect.gen(function* () {
   });
 
   const pruneExpired: DpopProofReplay["Service"]["pruneExpired"] = Effect.gen(function* () {
-    const now = DateTime.formatIso(yield* DateTime.now);
-    yield* Effect.annotateCurrentSpan({ "relay.dpop_prune.before": now });
+    const before = DateTime.formatIso(
+      DateTime.subtract(yield* DateTime.now, { seconds: SPENT_PROOF_RETENTION_SECONDS }),
+    );
+    yield* Effect.annotateCurrentSpan({ "relay.dpop_prune.before": before });
     yield* db
       .delete(relayDpopProofs)
-      .where(lt(relayDpopProofs.expiresAt, now))
+      .where(lt(relayDpopProofs.expiresAt, before))
       .pipe(
         Effect.mapError(
           (cause) =>
             new DpopProofReplayPersistenceError({
               operation: "prune-expired",
-              expiresBefore: now,
+              expiresBefore: before,
               cause,
             }),
         ),

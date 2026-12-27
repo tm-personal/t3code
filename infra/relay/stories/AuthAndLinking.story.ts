@@ -207,6 +207,19 @@ describe("Spec: Auth, Linking, DPoP, and Headless Host Enrollment", () => {
         Story.cron(),
         Story.User.checkStatus(alice, box, { dpop, replayLast: true }),
         Story.status(401),
+
+        // A connect that verified this proof just before it expired may still be about to spend it,
+        // so pruning keeps the row past expiry (at 551 s; this is 580 s).
+        Story.advance("270 seconds"),
+        Story.cron(),
+        Story.expect("the expired proof is still recorded as spent", ({ ctx }) =>
+          Effect.promise(() =>
+            ctx.db
+              .select()
+              .from(RelaySchema.relayDpopProofs)
+              .where(eq(RelaySchema.relayDpopProofs.jti, "future-jti-1")),
+          ).pipe(Effect.map((rows) => expect(rows).toHaveLength(1))),
+        ),
       );
     },
   );
