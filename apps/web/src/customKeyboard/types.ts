@@ -14,6 +14,8 @@ export type CustomKeyboardAction =
   | "thread.prev"
   | "thread.nextAttention"
   | "thread.prevAttention"
+  | "thread.nextPinned"
+  | "thread.prevPinned"
   | "thread.recentSwitch"
   | "thread.new"
   | "palette.newThreadInProject"

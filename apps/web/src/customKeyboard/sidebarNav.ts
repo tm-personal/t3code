@@ -351,3 +351,15 @@ export function findNextAttentionThread(
 ): ScopedThreadRef | null {
   return findNextMatchingThread(activeThreadRef, threadNeedsAttention, direction);
 }
+
+function threadIsPinned(ref: ScopedThreadRef): boolean {
+  const shell = readThreadShell(ref);
+  return shell !== null && shell.archivedAt === null && shell.pinnedAt !== null;
+}
+
+export function findNextPinnedThread(
+  activeThreadRef: ScopedThreadRef | null,
+  direction: 1 | -1 = 1,
+): ScopedThreadRef | null {
+  return findNextMatchingThread(activeThreadRef, threadIsPinned, direction);
+}

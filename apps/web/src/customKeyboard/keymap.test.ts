@@ -64,6 +64,10 @@ describe("customKeyboard keymap", () => {
     const optI = parseChord("alt+i")!;
     const macDeadOptI = fakeEvent({ key: "Dead", code: "KeyI", altKey: true });
     expect(matchesChord(macDeadOptI, optI, "MacIntel")).toBe(true);
+
+    const optShiftI = parseChord("alt+shift+i")!;
+    const macOptShiftI = fakeEvent({ key: "ˆ", code: "KeyI", altKey: true, shiftKey: true });
+    expect(matchesChord(macOptShiftI, optShiftI, "MacIntel")).toBe(true);
   });
 
   it("maps mod to metaKey on macOS and ctrlKey on Linux/Windows", () => {

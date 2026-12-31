@@ -99,6 +99,20 @@ export const DEFAULT_CUSTOM_KEYMAP: ReadonlyArray<CustomKeyBinding> = [
     category: "Threads",
   },
   {
+    keys: "alt+shift+i",
+    action: "thread.nextPinned",
+    when: "global",
+    description: "Next pinned thread",
+    category: "Threads",
+  },
+  {
+    keys: "alt+shift+o",
+    action: "thread.prevPinned",
+    when: "global",
+    description: "Previous pinned thread",
+    category: "Threads",
+  },
+  {
     keys: "alt+u",
     action: "thread.recentSwitch",
     when: "global",

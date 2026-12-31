@@ -33,6 +33,7 @@ import {
 } from "./keymap";
 import {
   findNextAttentionThread,
+  findNextPinnedThread,
   focusSidebarSearchInput,
   focusWorkspaceAreaDirect,
   handleSidebarVimKey,
@@ -260,6 +261,17 @@ export function CustomKeyboardController() {
           const target = findNextAttentionThread(threadRef, dir);
           if (!target) {
             toastManager.add({ type: "info", title: "No other threads need attention" });
+            return true;
+          }
+          navigateToThread(target);
+          return true;
+        }
+        case "thread.nextPinned":
+        case "thread.prevPinned": {
+          const dir = action === "thread.nextPinned" ? 1 : -1;
+          const target = findNextPinnedThread(threadRef, dir);
+          if (!target) {
+            toastManager.add({ type: "info", title: "No other pinned threads" });
             return true;
           }
           navigateToThread(target);
