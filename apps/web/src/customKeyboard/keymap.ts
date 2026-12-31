@@ -4,41 +4,27 @@ import type { CustomKeyBinding, CustomKeyboardAction, CustomWhenScope } from "./
 
 const CUSTOM_KEYMAP_STORAGE_KEY = "t3code_custom_keymap_overrides_v1";
 
-/** Starter keymap (`mod` = Cmd on macOS, `alt` = Option, space-separated = 2-key sequence). */
+/** Glove80-optimized keymap (`hyper` = Cmd+Ctrl+Opt+Shift, `alt` = Option, `mod` = Cmd on macOS). */
 export const DEFAULT_CUSTOM_KEYMAP: ReadonlyArray<CustomKeyBinding> = [
   {
-    keys: "alt+1",
+    keys: "hyper+s",
     action: "focus.sidebar",
     when: "global",
-    description: "Focus Threads sidebar (opens if hidden)",
+    description: "Focus Threads sidebar (j/k/h/l/gg/G///Esc inside)",
     category: "Focus",
   },
   {
-    keys: "alt+2",
+    keys: "hyper+v",
     action: "focus.conversation",
     when: "global",
-    description: "Focus conversation transcript",
+    description: "Focus conversation (caret nav, v/V visual select, y copy, Esc/i exit)",
     category: "Focus",
   },
   {
-    keys: "alt+3",
+    keys: "hyper+c",
     action: "focus.composer",
     when: "global",
     description: "Focus composer prompt input",
-    category: "Focus",
-  },
-  {
-    keys: "alt+4",
-    action: "focus.rightPanel",
-    when: "global",
-    description: "Focus right panel / diff / preview",
-    category: "Focus",
-  },
-  {
-    keys: "alt+5",
-    action: "focus.terminal",
-    when: "global",
-    description: "Focus terminal drawer",
     category: "Focus",
   },
   {
@@ -50,162 +36,71 @@ export const DEFAULT_CUSTOM_KEYMAP: ReadonlyArray<CustomKeyBinding> = [
   },
 
   {
-    keys: "alt+n",
+    keys: "alt+i",
+    action: "thread.next",
+    when: "global",
+    description: "Next thread in sidebar order",
+    category: "Threads",
+  },
+  {
+    keys: "alt+o",
+    action: "thread.prev",
+    when: "global",
+    description: "Previous thread in sidebar order",
+    category: "Threads",
+  },
+  {
+    keys: "hyper+i",
     action: "thread.nextAttention",
     when: "global",
-    description: "Jump to next thread needing attention (approval / input / unread)",
-    category: "Threads & Sidebar",
+    description: "Next thread needing attention (approval / input / failure / plan / unread)",
+    category: "Threads",
   },
   {
-    keys: "alt+shift+n",
+    keys: "hyper+o",
     action: "thread.prevAttention",
     when: "global",
-    description: "Jump to previous thread needing attention",
-    category: "Threads & Sidebar",
+    description: "Previous thread needing attention",
+    category: "Threads",
   },
   {
-    keys: "alt+w",
-    action: "thread.nextWorking",
-    when: "global",
-    description: "Jump to next actively working thread",
-    category: "Threads & Sidebar",
-  },
-  {
-    keys: "alt+`",
+    keys: "hyper+b",
     action: "thread.recentSwitch",
     when: "global",
-    description: "Toggle between current and previous thread (like tmux last-window)",
-    category: "Threads & Sidebar",
+    description: "Toggle between current and previous thread",
+    category: "Threads",
   },
   {
-    keys: "alt+]",
-    action: "sidebar.nextSection",
+    keys: "alt+a",
+    action: "thread.new",
     when: "global",
-    description: "Jump to next sidebar section",
-    category: "Threads & Sidebar",
+    description: "New thread in current/default project",
+    category: "Threads",
   },
   {
-    keys: "alt+[",
-    action: "sidebar.prevSection",
-    when: "global",
-    description: "Jump to previous sidebar section",
-    category: "Threads & Sidebar",
-  },
-  {
-    keys: "alt+shift+]",
-    action: "sidebar.nextGroup",
-    when: "global",
-    description: "Jump to next thread group or project folder",
-    category: "Threads & Sidebar",
-  },
-  {
-    keys: "alt+shift+[",
-    action: "sidebar.prevGroup",
-    when: "global",
-    description: "Jump to previous thread group or project folder",
-    category: "Threads & Sidebar",
-  },
-  {
-    keys: "g p",
-    action: "sidebar.section.pinned",
-    when: "nonEditable",
-    description: "Jump to Pinned section",
-    category: "Threads & Sidebar",
-  },
-  {
-    keys: "g a",
-    action: "sidebar.section.active",
-    when: "nonEditable",
-    description: "Jump to Active section",
-    category: "Threads & Sidebar",
-  },
-  {
-    keys: "g w",
-    action: "sidebar.section.working",
-    when: "nonEditable",
-    description: "Jump to Working section",
-    category: "Threads & Sidebar",
-  },
-  {
-    keys: "g z",
-    action: "sidebar.section.snoozed",
-    when: "nonEditable",
-    description: "Jump to Snoozed section",
-    category: "Threads & Sidebar",
-  },
-  {
-    keys: "g s",
-    action: "sidebar.section.settled",
-    when: "nonEditable",
-    description: "Jump to Settled section",
-    category: "Threads & Sidebar",
-  },
-  {
-    keys: "alt+shift+o",
+    keys: "hyper+a",
     action: "palette.newThreadInProject",
     when: "global",
     description: "Pick project for new thread",
-    category: "Threads & Sidebar",
+    category: "Threads",
   },
 
   {
-    keys: "alt+z",
-    action: "thread.snooze",
+    keys: "hyper+z",
+    action: "thread.snoozeToggle",
     when: "global",
-    description: "Snooze current thread (picker)",
+    description: "Snooze current thread (or wake if already snoozed)",
     category: "Triage",
   },
   {
-    keys: "alt+shift+z",
-    action: "thread.unsnooze",
-    when: "global",
-    description: "Wake / unsnooze current thread",
-    category: "Triage",
-  },
-  {
-    keys: "alt+e",
+    keys: "hyper+x",
     action: "thread.archive",
     when: "global",
     description: "Archive current thread",
     category: "Triage",
   },
   {
-    keys: "alt+f",
-    action: "thread.fork",
-    when: "global",
-    description: "Fork / new thread on current branch",
-    category: "Triage",
-  },
-  {
-    keys: "alt+m",
-    action: "thread.moveProject",
-    when: "global",
-    description: "Move current thread to another project",
-    category: "Triage",
-  },
-  {
-    keys: "alt+g",
-    action: "thread.group",
-    when: "global",
-    description: "Add / move current thread to a thread group",
-    category: "Triage",
-  },
-  {
-    keys: "alt+shift+g",
-    action: "thread.ungroup",
-    when: "global",
-    description: "Remove current thread from its group",
-    category: "Triage",
-  },
-  {
-    keys: "alt+shift+u",
-    action: "thread.markUnread",
-    when: "global",
-    description: "Mark current thread unread",
-    category: "Triage",
-  },
-  {
-    keys: "alt+r",
+    keys: "hyper+r",
     action: "thread.rename",
     when: "global",
     description: "Rename current thread",
@@ -213,85 +108,43 @@ export const DEFAULT_CUSTOM_KEYMAP: ReadonlyArray<CustomKeyBinding> = [
   },
 
   {
-    keys: "alt+d",
-    action: "conversation.scrollHalfDown",
-    when: "chat",
-    description: "Scroll conversation half-page down (works from composer too)",
-    category: "Conversation",
-  },
-  {
-    keys: "alt+u",
-    action: "conversation.scrollHalfUp",
-    when: "chat",
-    description: "Scroll conversation half-page up (works from composer too)",
-    category: "Conversation",
-  },
-  {
-    keys: "ctrl+d",
-    action: "conversation.scrollHalfDown",
-    when: "nonEditable",
-    description: "Scroll conversation half-page down",
-    category: "Conversation",
-  },
-  {
-    keys: "ctrl+u",
-    action: "conversation.scrollHalfUp",
-    when: "nonEditable",
-    description: "Scroll conversation half-page up",
-    category: "Conversation",
-  },
-  {
-    keys: "j",
-    action: "conversation.scrollLineDown",
-    when: "conversation",
-    description: "Scroll conversation down",
-    category: "Conversation",
-  },
-  {
-    keys: "k",
-    action: "conversation.scrollLineUp",
-    when: "conversation",
-    description: "Scroll conversation up",
-    category: "Conversation",
-  },
-  {
-    keys: "g g",
-    action: "conversation.scrollTop",
-    when: "conversation",
-    description: "Scroll to top of conversation",
-    category: "Conversation",
-  },
-  {
-    keys: "shift+g",
-    action: "conversation.scrollBottom",
-    when: "conversation",
-    description: "Scroll to bottom of conversation",
-    category: "Conversation",
-  },
-  {
     keys: "alt+j",
-    action: "conversation.nextTurn",
+    action: "conversation.scrollHalfDown",
     when: "chat",
-    description: "Jump to next message turn (works from composer too)",
+    description: "Scroll conversation half-page down (works from composer)",
     category: "Conversation",
   },
   {
     keys: "alt+k",
+    action: "conversation.scrollHalfUp",
+    when: "chat",
+    description: "Scroll conversation half-page up (works from composer)",
+    category: "Conversation",
+  },
+  {
+    keys: "hyper+j",
+    action: "conversation.nextTurn",
+    when: "chat",
+    description: "Jump to next message turn (works from composer)",
+    category: "Conversation",
+  },
+  {
+    keys: "hyper+k",
     action: "conversation.prevTurn",
     when: "chat",
-    description: "Jump to previous message turn (works from composer too)",
+    description: "Jump to previous message turn (works from composer)",
     category: "Conversation",
   },
 
   {
-    keys: "alt+v",
+    keys: "hyper+m",
     action: "composer.vim.toggle",
     when: "global",
     description: "Toggle composer Vim mode on/off",
     category: "Composer & Help",
   },
   {
-    keys: "alt+shift+/",
+    keys: "hyper+/",
     action: "customKeyboard.toggleHelp",
     when: "global",
     description: "Show / hide custom keyboard shortcuts cheat sheet",
@@ -313,173 +166,161 @@ export interface CompiledBinding {
   readonly sequence: ReadonlyArray<ParsedChord>;
 }
 
-const CODE_TO_KEY: Readonly<Record<string, string>> = {
-  Backquote: "`",
-  Backslash: "\\",
-  BracketLeft: "[",
-  BracketRight: "]",
-  Comma: ",",
-  Equal: "=",
-  Minus: "-",
-  Period: ".",
-  Quote: "'",
-  Semicolon: ";",
-  Slash: "/",
+const KEY_ALIASES: Record<string, string> = {
+  esc: "escape",
+  return: "enter",
+  space: " ",
+  spacebar: " ",
+  up: "arrowup",
+  down: "arrowdown",
+  left: "arrowleft",
+  right: "arrowright",
+  bs: "backspace",
+  del: "delete",
+  slash: "/",
+  question: "?",
+  backtick: "`",
+  plus: "+",
 };
 
-function normalizeChordKey(token: string): string {
-  const lower = token.toLowerCase();
-  if (lower === "space") return " ";
-  if (lower === "esc") return "escape";
-  return lower;
-}
-
 export function parseChord(raw: string): ParsedChord | null {
-  const parts = raw
+  const tokens = raw
     .trim()
     .toLowerCase()
     .split("+")
-    .map((p) => p.trim())
+    .map((t) => t.trim())
     .filter(Boolean);
-  if (parts.length === 0) return null;
+  if (tokens.length === 0) return null;
 
-  let key: string | null = null;
   let metaKey = false;
   let ctrlKey = false;
   let shiftKey = false;
   let altKey = false;
   let modKey = false;
+  let key: string | null = null;
 
-  for (const part of parts) {
-    switch (part) {
-      case "cmd":
-      case "meta":
-        metaKey = true;
-        break;
-      case "ctrl":
-      case "control":
-        ctrlKey = true;
-        break;
-      case "shift":
-        shiftKey = true;
-        break;
-      case "alt":
-      case "opt":
-      case "option":
-        altKey = true;
-        break;
-      case "mod":
-        modKey = true;
-        break;
-      default:
-        if (key !== null) return null;
-        key = normalizeChordKey(part);
-        break;
+  for (const token of tokens) {
+    if (token === "hyper") {
+      metaKey = true;
+      ctrlKey = true;
+      altKey = true;
+      shiftKey = true;
+    } else if (token === "mod") modKey = true;
+    else if (token === "cmd" || token === "meta" || token === "super") metaKey = true;
+    else if (token === "ctrl" || token === "control") ctrlKey = true;
+    else if (token === "shift") shiftKey = true;
+    else if (token === "alt" || token === "opt" || token === "option") altKey = true;
+    else {
+      if (key !== null) return null;
+      key = KEY_ALIASES[token] ?? token;
     }
   }
 
-  if (key === null) return null;
+  if (!key) return null;
   return { key, metaKey, ctrlKey, shiftKey, altKey, modKey };
 }
 
 export function compileBindings(
   bindings: ReadonlyArray<CustomKeyBinding>,
 ): ReadonlyArray<CompiledBinding> {
-  const compiled: Array<CompiledBinding> = [];
+  const compiled: CompiledBinding[] = [];
   for (const binding of bindings) {
-    const tokens = binding.keys.trim().split(/\s+/).filter(Boolean);
-    const sequence: Array<ParsedChord> = [];
-    let valid = tokens.length > 0;
-    for (const token of tokens) {
-      const chord = parseChord(token);
-      if (!chord) {
+    const parts = binding.keys.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0 || parts.length > 2) continue;
+    const sequence: ParsedChord[] = [];
+    let valid = true;
+    for (const part of parts) {
+      const parsed = parseChord(part);
+      if (!parsed) {
         valid = false;
         break;
       }
-      sequence.push(chord);
+      sequence.push(parsed);
     }
-    if (valid) {
-      compiled.push({ binding, sequence });
-    }
+    if (valid) compiled.push({ binding, sequence });
   }
   return compiled;
 }
 
-/**
- * Matches a KeyboardEvent against a ParsedChord.
- * On macOS, Option+letter produces accented characters in event.key (e.g. Option+j -> "∆"),
- * so we resolve physical KeyA..KeyZ and Digit0..Digit9 from event.code as well!
- */
-export function matchesChord(event: KeyboardEvent, chord: ParsedChord, platform: string): boolean {
-  const isMac = isMacPlatform(platform);
-  const expectedMeta = chord.metaKey || (chord.modKey && isMac);
-  const expectedCtrl = chord.ctrlKey || (chord.modKey && !isMac);
-  if (
-    event.metaKey !== expectedMeta ||
-    event.ctrlKey !== expectedCtrl ||
-    event.shiftKey !== chord.shiftKey ||
-    event.altKey !== chord.altKey
-  ) {
-    return false;
+const CODE_TO_BASE_KEY: Record<string, string> = {
+  Backquote: "`",
+  Minus: "-",
+  Equal: "=",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backslash: "\\",
+  Semicolon: ";",
+  Quote: "'",
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+};
+
+function eventBaseKey(event: KeyboardEvent): string {
+  // On macOS, Option/Hyper chords emit composed glyphs or "Dead" in event.key, so match physical code first.
+  if (event.altKey && event.code) {
+    if (event.code.startsWith("Key") && event.code.length === 4) {
+      return event.code.slice(3).toLowerCase();
+    }
+    if (event.code.startsWith("Digit") && event.code.length === 6) {
+      return event.code.slice(5);
+    }
+    const mapped = CODE_TO_BASE_KEY[event.code];
+    if (mapped) return mapped;
   }
-
-  const eventKeys = new Set<string>();
-  eventKeys.add(event.key.toLowerCase());
-  const letter = event.code.match(/^Key([A-Z])$/)?.[1];
-  if (letter) eventKeys.add(letter.toLowerCase());
-  const digit = event.code.match(/^Digit([0-9])$/)?.[1];
-  if (digit) eventKeys.add(digit);
-  const mappedCode = CODE_TO_KEY[event.code];
-  if (mappedCode) eventKeys.add(mappedCode);
-
-  return eventKeys.has(chord.key);
+  return event.key.toLowerCase();
 }
 
-/**
- * Loads the active keymap, merging any optional overrides saved in localStorage
- * under `t3code_custom_keymap_overrides_v1` (map of CustomKeyboardAction -> keys string | null).
- */
-export function loadActiveCustomKeymap(): ReadonlyArray<CustomKeyBinding> {
-  try {
-    const raw = window.localStorage.getItem(CUSTOM_KEYMAP_STORAGE_KEY);
-    if (!raw) return DEFAULT_CUSTOM_KEYMAP;
-    const overrides = JSON.parse(raw) as Partial<Record<CustomKeyboardAction, string | null>>;
-    const result: Array<CustomKeyBinding> = [];
-    for (const entry of DEFAULT_CUSTOM_KEYMAP) {
-      if (Object.prototype.hasOwnProperty.call(overrides, entry.action)) {
-        const override = overrides[entry.action];
-        if (typeof override === "string" && override.trim().length > 0) {
-          result.push({ ...entry, keys: override.trim() });
-        }
-        // null or empty disables the default binding
-      } else {
-        result.push(entry);
-      }
-    }
-    return result;
-  } catch {
-    return DEFAULT_CUSTOM_KEYMAP;
-  }
+export function matchesChord(
+  event: KeyboardEvent,
+  chord: ParsedChord,
+  platform: string = typeof navigator !== "undefined" ? navigator.platform : "MacIntel",
+): boolean {
+  const isMac = isMacPlatform(platform);
+  const wantMeta = chord.metaKey || (chord.modKey && isMac);
+  const wantCtrl = chord.ctrlKey || (chord.modKey && !isMac);
+
+  if (event.metaKey !== wantMeta) return false;
+  if (event.ctrlKey !== wantCtrl) return false;
+  if (event.altKey !== chord.altKey) return false;
+  if (event.shiftKey !== chord.shiftKey) return false;
+
+  return eventBaseKey(event) === chord.key;
 }
 
 export interface ScopeSnapshot {
   readonly isEditable: boolean;
   readonly inComposer: boolean;
   readonly inConversation: boolean;
-  readonly inSidebar: boolean;
 }
 
-export function matchesWhenScope(scope: CustomWhenScope, snap: ScopeSnapshot): boolean {
-  switch (scope) {
+export function matchesWhenScope(when: CustomWhenScope, scope: ScopeSnapshot): boolean {
+  switch (when) {
     case "global":
       return true;
     case "nonEditable":
-      return !snap.isEditable;
-    case "conversation":
-      return snap.inConversation && !snap.isEditable;
-    case "sidebar":
-      return snap.inSidebar && !snap.isEditable;
+      return !scope.isEditable;
     case "chat":
-      return snap.inConversation || snap.inComposer;
+      return scope.inConversation || scope.inComposer;
+  }
+}
+
+/** Loads DEFAULT_CUSTOM_KEYMAP with optional JSON overrides in localStorage. */
+export function loadActiveCustomKeymap(): ReadonlyArray<CustomKeyBinding> {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_KEYMAP_STORAGE_KEY);
+    if (!raw) return DEFAULT_CUSTOM_KEYMAP;
+    const parsed = JSON.parse(raw) as Record<string, string | null>;
+    if (!parsed || typeof parsed !== "object") return DEFAULT_CUSTOM_KEYMAP;
+
+    return DEFAULT_CUSTOM_KEYMAP.flatMap((entry) => {
+      if (!(entry.action in parsed)) return [entry];
+      const override = parsed[entry.action as CustomKeyboardAction];
+      if (override === null || override === "") return [];
+      if (typeof override === "string") return [{ ...entry, keys: override }];
+      return [entry];
+    });
+  } catch {
+    return DEFAULT_CUSTOM_KEYMAP;
   }
 }

@@ -4,49 +4,28 @@
  * remapped freely without touching action logic or the VPS server.
  */
 export type CustomKeyboardAction =
-  // Direct workspace focus (replaces F6 cycling)
+  // Direct focus (fixed layout — Sidebar, unified Conversation mode, Composer, Sidebar search)
   | "focus.sidebar"
-  | "focus.composer"
   | "focus.conversation"
-  | "focus.rightPanel"
-  | "focus.terminal"
+  | "focus.composer"
   | "focus.sidebarSearch"
-  // High-throughput thread & sidebar navigation
+  // High-throughput thread switching
+  | "thread.next"
+  | "thread.prev"
   | "thread.nextAttention"
   | "thread.prevAttention"
-  | "thread.nextWorking"
   | "thread.recentSwitch"
-  | "sidebar.nextSection"
-  | "sidebar.prevSection"
-  | "sidebar.nextGroup"
-  | "sidebar.prevGroup"
-  | "sidebar.section.pinned"
-  | "sidebar.section.active"
-  | "sidebar.section.working"
-  | "sidebar.section.snoozed"
-  | "sidebar.section.settled"
-  // Missing thread triage actions on the active thread
-  | "thread.snooze"
-  | "thread.snoozeQuick"
-  | "thread.unsnooze"
+  | "thread.new"
+  | "palette.newThreadInProject"
+  // Direct thread triage (beyond stock Settle / Pin / Undo)
+  | "thread.snoozeToggle"
   | "thread.archive"
-  | "thread.fork"
-  | "thread.moveProject"
-  | "thread.group"
-  | "thread.ungroup"
-  | "thread.markUnread"
   | "thread.rename"
-  // Conversation scrolling & turn jumping (works from composer OR conversation)
+  // Conversation scrolling & turns (works while staying in the composer)
   | "conversation.scrollHalfDown"
   | "conversation.scrollHalfUp"
-  | "conversation.scrollLineDown"
-  | "conversation.scrollLineUp"
-  | "conversation.scrollTop"
-  | "conversation.scrollBottom"
   | "conversation.nextTurn"
   | "conversation.prevTurn"
-  // Palette & project entry points
-  | "palette.newThreadInProject"
   // Composer Vim mode & help overlay
   | "composer.vim.toggle"
   | "customKeyboard.toggleHelp";
@@ -56,21 +35,17 @@ export type CustomWhenScope =
   | "global"
   /** Runs only when focus is NOT inside a text input / editable composer / terminal. */
   | "nonEditable"
-  /** Runs only when focus is inside the conversation timeline area. */
-  | "conversation"
-  /** Runs only when focus is inside the Threads sidebar (not its search input). */
-  | "sidebar"
-  /** Runs when focus is in the conversation OR inside the composer (for scroll/turn keys). */
+  /** Runs when focus is in the conversation OR inside the composer. */
   | "chat";
 
 export interface CustomKeyBinding {
   /**
-   * Single chord (e.g. "alt+j", "ctrl+d", "mod+shift+z") or
-   * space-separated 2-key sequence (e.g. "g p", "g g").
+   * Single chord (e.g. "alt+j", "hyper+s", "mod+shift+z") or
+   * space-separated 2-key sequence (e.g. "g g").
    */
   readonly keys: string;
   readonly action: CustomKeyboardAction;
   readonly when: CustomWhenScope;
   readonly description: string;
-  readonly category: "Focus" | "Threads & Sidebar" | "Triage" | "Conversation" | "Composer & Help";
+  readonly category: "Focus" | "Threads" | "Triage" | "Conversation" | "Composer & Help";
 }

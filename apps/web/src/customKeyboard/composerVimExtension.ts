@@ -45,7 +45,8 @@ export function toggleComposerVimEnabled(): boolean {
 interface VimRuntime {
   mode: ComposerVimMode;
   operator: "d" | "c" | "y" | null;
-  pendingPrefix: "g" | "i" | "a" | null;
+  pendingPrefix: "g" | "i" | "a" | "leader" | null;
+  yankOnDelete: boolean;
   countBuffer: string;
   visualAnchor: number;
   yankText: string;
@@ -57,6 +58,7 @@ function createInitialRuntime(): VimRuntime {
     mode: "insert",
     operator: null,
     pendingPrefix: null,
+    yankOnDelete: false,
     countBuffer: "",
     visualAnchor: 0,
     yankText: "",
@@ -75,6 +77,7 @@ function syncModeAttribute(view: EditorView, mode: ComposerVimMode): void {
 function resetPending(rt: VimRuntime): void {
   rt.operator = null;
   rt.pendingPrefix = null;
+  rt.yankOnDelete = false;
   rt.countBuffer = "";
 }
 
@@ -362,6 +365,7 @@ function deleteCurrentLines(
   rt: VimRuntime,
   count: number,
   enterInsert: boolean,
+  shouldYank = false,
 ): void {
   const { doc, selection } = view.state;
   const firstBounds = getBlockBounds(doc, selection.head);
@@ -372,9 +376,10 @@ function deleteCurrentLines(
     lastEnd = getBlockBounds(doc, nextStart).end;
   }
 
-  const yanked = doc.textBetween(firstBounds.start, lastEnd, "\n");
-  rt.yankText = yanked;
-  rt.yankLinewise = true;
+  if (shouldYank) {
+    rt.yankText = doc.textBetween(firstBounds.start, lastEnd, "\n");
+    rt.yankLinewise = true;
+  }
 
   if (enterInsert) {
     // Clear the content of the span but keep the paragraph so we stay on the line
@@ -403,6 +408,58 @@ function deleteCurrentLines(
   view.dispatch(tr.scrollIntoView());
 }
 
+function moveSelectedBlocks(view: EditorView, rt: VimRuntime, dir: 1 | -1): void {
+  const { doc, selection } = view.state;
+  const lo = Math.min(selection.from, selection.to);
+  const hi = Math.max(selection.from, selection.to);
+  const $lo = doc.resolve(lo);
+  const $hi = doc.resolve(hi);
+  if ($lo.depth < 1 || $hi.depth < 1) return;
+
+  const firstIndex = $lo.index(0);
+  const lastIndex = $hi.index(0);
+  const total = doc.childCount;
+  if (dir === -1 && firstIndex === 0) return;
+  if (dir === 1 && lastIndex >= total - 1) return;
+
+  const startPos = $lo.before(1);
+  const endPos = $hi.after(1);
+  const movingNodes: Array<ProseMirrorNode> = [];
+  for (let i = firstIndex; i <= lastIndex; i++) {
+    movingNodes.push(doc.child(i));
+  }
+
+  let tr = view.state.tr;
+  if (dir === 1) {
+    const neighbor = doc.child(lastIndex + 1);
+    const neighborEnd = endPos + neighbor.nodeSize;
+    tr = tr.replaceWith(startPos, neighborEnd, [neighbor, ...movingNodes]);
+    const shift = neighbor.nodeSize;
+    const newFrom = lo + shift;
+    const newTo = hi + shift;
+    if (rt.mode === "visual" || rt.mode === "visual-line") {
+      rt.visualAnchor += shift;
+      tr = tr.setSelection(TextSelection.create(tr.doc, newFrom, newTo));
+    } else {
+      tr = tr.setSelection(Selection.near(tr.doc.resolve(selection.head + shift)));
+    }
+  } else {
+    const neighbor = doc.child(firstIndex - 1);
+    const neighborStart = startPos - neighbor.nodeSize;
+    tr = tr.replaceWith(neighborStart, endPos, [...movingNodes, neighbor]);
+    const shift = -neighbor.nodeSize;
+    const newFrom = lo + shift;
+    const newTo = hi + shift;
+    if (rt.mode === "visual" || rt.mode === "visual-line") {
+      rt.visualAnchor += shift;
+      tr = tr.setSelection(TextSelection.create(tr.doc, newFrom, newTo));
+    } else {
+      tr = tr.setSelection(Selection.near(tr.doc.resolve(selection.head + shift)));
+    }
+  }
+  view.dispatch(tr.scrollIntoView());
+}
+
 function applyOperatorRange(
   view: EditorView,
   rt: VimRuntime,
@@ -410,6 +467,7 @@ function applyOperatorRange(
   from: number,
   to: number,
   linewise = false,
+  shouldYank = false,
 ): void {
   const { doc } = view.state;
   let lo = Math.min(from, to);
@@ -420,8 +478,10 @@ function applyOperatorRange(
     const endBounds = getBlockBounds(doc, hi);
     lo = startBounds.start;
     hi = endBounds.end;
-    rt.yankText = doc.textBetween(lo, hi, "\n");
-    rt.yankLinewise = true;
+    if (op === "y" || shouldYank) {
+      rt.yankText = doc.textBetween(lo, hi, "\n");
+      rt.yankLinewise = true;
+    }
 
     if (op === "y") {
       setSelectionAndDispatch(view, lo, lo);
@@ -459,8 +519,10 @@ function applyOperatorRange(
     return;
   }
 
-  rt.yankText = doc.textBetween(lo, hi, "\n");
-  rt.yankLinewise = false;
+  if (op === "y" || shouldYank) {
+    rt.yankText = doc.textBetween(lo, hi, "\n");
+    rt.yankLinewise = false;
+  }
 
   if (op === "y") {
     setSelectionAndDispatch(view, lo, lo);
@@ -536,12 +598,25 @@ export const ComposerVimExtension = Extension.create({
               return false;
             }
 
-            // Allow Ctrl+r for redo; let all other Ctrl chords bubble to custom navigation.
+            // Allow Ctrl+r for redo and Ctrl+a for select-all in Normal mode.
             if (event.ctrlKey) {
-              if (event.key.toLowerCase() === "r" && rt.mode === "normal") {
+              const lower = event.key.toLowerCase();
+              if (lower === "r" && rt.mode === "normal") {
                 event.preventDefault();
                 event.stopPropagation();
                 redo(view.state, view.dispatch);
+                return true;
+              }
+              if (lower === "a" && rt.mode === "normal") {
+                event.preventDefault();
+                event.stopPropagation();
+                resetPending(rt);
+                const startPos = Selection.atStart(view.state.doc).head;
+                const endPos = Selection.atEnd(view.state.doc).head;
+                rt.mode = "visual-line";
+                rt.visualAnchor = startPos;
+                setSelectionAndDispatch(view, startPos, endPos);
+                syncModeAttribute(view, rt.mode);
                 return true;
               }
               return false;
@@ -595,16 +670,48 @@ export const ComposerVimExtension = Extension.create({
               return true;
             }
 
+            // Leader (`Space`) prefix: `Space d` cuts into yank register (d/c/x default to black hole).
+            if (rt.pendingPrefix === "leader") {
+              event.preventDefault();
+              event.stopPropagation();
+              rt.pendingPrefix = null;
+              if (key === "d") {
+                if (rt.mode === "visual" || rt.mode === "visual-line") {
+                  const linewise = rt.mode === "visual-line";
+                  const { from, to } = selection;
+                  rt.mode = "normal";
+                  resetPending(rt);
+                  applyOperatorRange(view, rt, "d", from, to, linewise, true);
+                  syncModeAttribute(view, rt.mode);
+                } else {
+                  rt.operator = "d";
+                  rt.yankOnDelete = true;
+                }
+              } else {
+                resetPending(rt);
+              }
+              return true;
+            }
+
+            if (key === " " && !rt.operator) {
+              event.preventDefault();
+              event.stopPropagation();
+              rt.pendingPrefix = "leader";
+              return true;
+            }
+
             // Text object prefix after operator: `diw`, `daw`, `ciw`, `caw`, `yiw`, `yaw`
             if (rt.operator && (rt.pendingPrefix === "i" || rt.pendingPrefix === "a")) {
               event.preventDefault();
               event.stopPropagation();
               const op = rt.operator;
               const around = rt.pendingPrefix === "a";
+              const shouldYank = rt.yankOnDelete;
               resetPending(rt);
               if (key === "w") {
                 const range = innerOrAroundWordRange(doc, head, around);
-                if (range) applyOperatorRange(view, rt, op, range.from, range.to);
+                if (range)
+                  applyOperatorRange(view, rt, op, range.from, range.to, false, shouldYank);
               }
               return true;
             }
@@ -625,8 +732,9 @@ export const ComposerVimExtension = Extension.create({
                 const target = Selection.atStart(doc).head;
                 if (rt.operator) {
                   const op = rt.operator;
+                  const shouldYank = rt.yankOnDelete;
                   resetPending(rt);
-                  applyOperatorRange(view, rt, op, head, target, true);
+                  applyOperatorRange(view, rt, op, head, target, true, shouldYank);
                 } else if (rt.mode === "visual") {
                   setSelectionAndDispatch(view, rt.visualAnchor, target);
                 } else if (rt.mode === "visual-line") {
@@ -648,17 +756,18 @@ export const ComposerVimExtension = Extension.create({
               return true;
             }
 
-            // Doubled operators: dd, cc, yy
+            // Doubled operators: dd, cc, yy (Space dd cuts to yank register)
             if (rt.operator && key === rt.operator) {
               event.preventDefault();
               event.stopPropagation();
               const count = consumeCount(rt);
               const op = rt.operator;
+              const shouldYank = rt.yankOnDelete;
               resetPending(rt);
               if (op === "d") {
-                deleteCurrentLines(view, rt, count, false);
+                deleteCurrentLines(view, rt, count, false, shouldYank);
               } else if (op === "c") {
-                deleteCurrentLines(view, rt, count, true);
+                deleteCurrentLines(view, rt, count, true, false);
               } else if (op === "y") {
                 const first = getBlockBounds(doc, head);
                 let lastEnd = first.end;
@@ -734,6 +843,7 @@ export const ComposerVimExtension = Extension.create({
 
               if (rt.operator) {
                 const op = rt.operator;
+                const shouldYank = rt.yankOnDelete;
                 resetPending(rt);
                 applyOperatorRange(
                   view,
@@ -742,6 +852,7 @@ export const ComposerVimExtension = Extension.create({
                   head,
                   target,
                   key === "j" || key === "k" || key === "G",
+                  shouldYank,
                 );
                 return true;
               }
@@ -781,13 +892,21 @@ export const ComposerVimExtension = Extension.create({
                 syncModeAttribute(view, rt.mode);
                 return true;
               }
+              if (key === "J") {
+                moveSelectedBlocks(view, rt, 1);
+                return true;
+              }
+              if (key === "K") {
+                moveSelectedBlocks(view, rt, -1);
+                return true;
+              }
               if (key === "d" || key === "x" || key === "c" || key === "y") {
                 const op: "d" | "c" | "y" = key === "x" ? "d" : key;
                 const linewise = rt.mode === "visual-line";
                 const { from, to } = selection;
                 rt.mode = op === "c" ? "insert" : "normal";
                 resetPending(rt);
-                applyOperatorRange(view, rt, op, from, to, linewise);
+                applyOperatorRange(view, rt, op, from, to, linewise, false);
                 syncModeAttribute(view, rt.mode);
                 return true;
               }
@@ -980,14 +1099,19 @@ export const ComposerVimExtension = Extension.create({
                 undo(view.state, view.dispatch);
                 return true;
               }
+              case "U": {
+                resetPending(rt);
+                redo(view.state, view.dispatch);
+                return true;
+              }
               case "J": {
                 resetPending(rt);
-                const { end } = getBlockBounds(doc, head);
-                const nextStart = nextTextblockStart(doc, end);
-                if (nextStart !== null) {
-                  const tr = view.state.tr.replaceWith(end, nextStart, doc.type.schema.text(" "));
-                  view.dispatch(tr.scrollIntoView());
-                }
+                moveSelectedBlocks(view, rt, 1);
+                return true;
+              }
+              case "K": {
+                resetPending(rt);
+                moveSelectedBlocks(view, rt, -1);
                 return true;
               }
               default:

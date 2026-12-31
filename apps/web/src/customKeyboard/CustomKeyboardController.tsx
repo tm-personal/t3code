@@ -7,12 +7,19 @@ import { useEffect, useRef, useState } from "react";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { useSidebar } from "../components/ui/sidebar";
 import { toastManager } from "../components/ui/toast";
+import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useThreadActionMenu } from "../hooks/useThreadActionMenu";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import { readProject, readThreadShell } from "../state/entities";
 import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
 import { toggleComposerVimEnabled } from "./composerVimExtension";
+import {
+  enterConversationMode,
+  exitConversationMode,
+  handleConversationModeKey,
+  isConversationModeActive,
+} from "./conversationCopyMode";
 import {
   compileBindings,
   loadActiveCustomKeymap,
@@ -23,12 +30,10 @@ import {
 } from "./keymap";
 import {
   findNextAttentionThread,
-  findNextWorkingThread,
   focusSidebarSearchInput,
-  focusSidebarSection,
   focusWorkspaceAreaDirect,
-  stepSidebarGroup,
-  stepSidebarSection,
+  handleSidebarVimKey,
+  stepVisibleThread,
   triggerActiveThreadRename,
 } from "./sidebarNav";
 import { getTimelineNavController } from "./timelineRegistry";
@@ -51,7 +56,7 @@ function isKeybindingCapture(target: EventTarget | null): boolean {
 }
 
 function isModalDialogOpen(helpOpen: boolean): boolean {
-  if (helpOpen) return false; // help overlay handles its own Esc / toggle
+  if (helpOpen) return false;
   return document.querySelector(DIALOG_SELECTOR) !== null;
 }
 
@@ -60,13 +65,12 @@ function computeScopeSnapshot(target: EventTarget | null): ScopeSnapshot {
     target instanceof HTMLElement ? target : (document.activeElement as HTMLElement | null);
   const editable = isEditableElement(el);
   const inComposer = el?.closest('[data-workspace-area="composer"]') !== null;
-  const inConversation = el?.closest('[data-workspace-area="conversation"]') !== null;
-  const inSidebar = el?.closest('[data-workspace-area="sidebar"]') !== null;
+  const inConversation =
+    isConversationModeActive() || el?.closest('[data-workspace-area="conversation"]') !== null;
   return {
     isEditable: editable,
     inComposer,
     inConversation,
-    inSidebar,
   };
 }
 
@@ -75,7 +79,6 @@ export function CustomKeyboardController() {
   const { setOpen: setSidebarOpen } = useSidebar();
   const [helpOpen, setHelpOpen] = useState(false);
 
-  // Track active route thread & previous visited thread for `thread.recentSwitch`.
   const activeParams = useMatches({
     select: (matches) => matches.at(-1)?.params ?? {},
   });
@@ -97,6 +100,8 @@ export function CustomKeyboardController() {
     canShareWithGuest: false,
   });
 
+  const { defaultProjectRef, handleNewThread } = useHandleNewThread();
+
   const lastVisitedRef = useRef<{
     current: ScopedThreadRef | null;
     previous: ScopedThreadRef | null;
@@ -105,11 +110,12 @@ export function CustomKeyboardController() {
     previous: null,
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks the previously active route thread outside React state for toggle-back navigation
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks the previously active route thread outside React state for toggle-back navigation and exits conversation copy mode on thread switch
   useEffect(() => {
     const prevCurrent = lastVisitedRef.current.current;
     const prevKey = prevCurrent ? scopedThreadKey(prevCurrent) : null;
     if (activeThreadRef && activeThreadKey !== prevKey) {
+      exitConversationMode({ clearSelection: true });
       if (prevCurrent) {
         lastVisitedRef.current.previous = prevCurrent;
       }
@@ -120,6 +126,9 @@ export function CustomKeyboardController() {
   const readLatestState = useStableCallback(() => ({
     activeThreadRef,
     activeThreadKey,
+    activeThreadShell,
+    defaultProjectRef,
+    handleNewThread,
     readMenu,
     router,
     setSidebarOpen,
@@ -143,16 +152,25 @@ export function CustomKeyboardController() {
     };
 
     const navigateToThread = (ref: ScopedThreadRef) => {
+      exitConversationMode({ clearSelection: true });
       void readLatestState().router.navigate({
         to: "/$environmentId/$threadId",
         params: buildThreadRouteParams(ref),
       });
     };
 
+    const focusComposer = () => {
+      exitConversationMode();
+      focusWorkspaceAreaDirect("composer");
+    };
+
     const runAction = (action: CustomKeyboardAction): boolean => {
       const {
         activeThreadRef: threadRef,
         activeThreadKey: threadKey,
+        activeThreadShell: threadShell,
+        defaultProjectRef: fallbackProjectRef,
+        handleNewThread: openNewThread,
         readMenu: readThreadMenu,
         setSidebarOpen: openSidebarFn,
       } = readLatestState();
@@ -173,21 +191,28 @@ export function CustomKeyboardController() {
         }
 
         case "focus.sidebar":
+          exitConversationMode();
           return focusWorkspaceAreaDirect("sidebar", {
             ensureSidebarOpen,
             activeThreadKey: threadKey,
           });
-        case "focus.composer":
-          return focusWorkspaceAreaDirect("composer");
         case "focus.conversation":
-          return focusWorkspaceAreaDirect("conversation");
-        case "focus.rightPanel":
-          return focusWorkspaceAreaDirect("panel");
-        case "focus.terminal":
-          return focusWorkspaceAreaDirect("terminal");
+          return enterConversationMode();
+        case "focus.composer":
+          focusComposer();
+          return true;
         case "focus.sidebarSearch":
+          exitConversationMode();
           return focusSidebarSearchInput(ensureSidebarOpen);
 
+        case "thread.next":
+        case "thread.prev": {
+          const dir = action === "thread.next" ? 1 : -1;
+          const target = stepVisibleThread(threadRef, dir);
+          if (!target) return false;
+          navigateToThread(target);
+          return true;
+        }
         case "thread.nextAttention":
         case "thread.prevAttention": {
           const dir = action === "thread.nextAttention" ? 1 : -1;
@@ -199,71 +224,44 @@ export function CustomKeyboardController() {
           navigateToThread(target);
           return true;
         }
-        case "thread.nextWorking": {
-          const target = findNextWorkingThread(threadRef);
-          if (!target) {
-            toastManager.add({ type: "info", title: "No other working threads" });
-            return true;
-          }
-          navigateToThread(target);
-          return true;
-        }
         case "thread.recentSwitch": {
           const prev = lastVisitedRef.current.previous;
           if (!prev) return false;
           navigateToThread(prev);
           return true;
         }
-        case "sidebar.nextSection":
-          return stepSidebarSection(1, ensureSidebarOpen);
-        case "sidebar.prevSection":
-          return stepSidebarSection(-1, ensureSidebarOpen);
-        case "sidebar.nextGroup":
-          return stepSidebarGroup(1, ensureSidebarOpen);
-        case "sidebar.prevGroup":
-          return stepSidebarGroup(-1, ensureSidebarOpen);
-        case "sidebar.section.pinned":
-          return focusSidebarSection("pinned", ensureSidebarOpen);
-        case "sidebar.section.active":
-          return focusSidebarSection("active", ensureSidebarOpen);
-        case "sidebar.section.working":
-          return focusSidebarSection("working", ensureSidebarOpen);
-        case "sidebar.section.snoozed":
-          return focusSidebarSection("snoozed", ensureSidebarOpen);
-        case "sidebar.section.settled":
-          return focusSidebarSection("settled", ensureSidebarOpen);
-
+        case "thread.new": {
+          exitConversationMode();
+          const projectRef =
+            threadRef && threadShell
+              ? { environmentId: threadRef.environmentId, projectId: threadShell.projectId }
+              : fallbackProjectRef;
+          if (!projectRef) {
+            openCommandPalette({ open: "new-thread-in" });
+            return true;
+          }
+          void openNewThread(projectRef);
+          return true;
+        }
         case "palette.newThreadInProject":
+          exitConversationMode();
           openCommandPalette({ open: "new-thread-in" });
           return true;
 
         case "thread.rename":
+          exitConversationMode();
           return triggerActiveThreadRename(threadKey, ensureSidebarOpen);
-        case "thread.snooze":
-        case "thread.snoozeQuick":
-        case "thread.unsnooze":
-        case "thread.archive":
-        case "thread.fork":
-        case "thread.moveProject":
-        case "thread.group":
-        case "thread.ungroup":
-        case "thread.markUnread": {
+        case "thread.snoozeToggle": {
           const menu = readThreadMenu();
           if (!menu) return false;
-          const map: Record<string, string> = {
-            "thread.snooze": "snooze:custom",
-            "thread.snoozeQuick": "snooze:preset:0",
-            "thread.unsnooze": "unsnooze",
-            "thread.archive": "archive",
-            "thread.fork": "new-thread-on-branch",
-            "thread.moveProject": "move-workspace",
-            "thread.group": "group",
-            "thread.ungroup": "ungroup",
-            "thread.markUnread": "mark-unread",
-          };
-          const menuId = map[action];
-          if (!menuId) return false;
-          void menu.run(menuId as never);
+          const canUnsnooze = menu.items.some((item) => item.id === "unsnooze" && !item.disabled);
+          void menu.run((canUnsnooze ? "unsnooze" : "snooze:custom") as never);
+          return true;
+        }
+        case "thread.archive": {
+          const menu = readThreadMenu();
+          if (!menu) return false;
+          void menu.run("archive" as never);
           return true;
         }
 
@@ -271,14 +269,6 @@ export function CustomKeyboardController() {
           return getTimelineNavController()?.scrollHalfPage(1) ?? false;
         case "conversation.scrollHalfUp":
           return getTimelineNavController()?.scrollHalfPage(-1) ?? false;
-        case "conversation.scrollLineDown":
-          return getTimelineNavController()?.scrollBy(84) ?? false;
-        case "conversation.scrollLineUp":
-          return getTimelineNavController()?.scrollBy(-84) ?? false;
-        case "conversation.scrollTop":
-          return getTimelineNavController()?.scrollToTop() ?? false;
-        case "conversation.scrollBottom":
-          return getTimelineNavController()?.scrollToBottom() ?? false;
         case "conversation.nextTurn":
           return getTimelineNavController()?.jumpTurn(1) ?? false;
         case "conversation.prevTurn":
@@ -293,9 +283,8 @@ export function CustomKeyboardController() {
       if (event.isComposing) return;
       if (isKeybindingCapture(event.target)) return;
 
-      const { helpOpen: isHelpOpen } = readLatestState();
+      const { helpOpen: isHelpOpen, setSidebarOpen: openSidebarFn } = readLatestState();
 
-      // Close help overlay on Escape
       if (isHelpOpen && event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -308,11 +297,6 @@ export function CustomKeyboardController() {
         return;
       }
 
-      // Let terminals own their keys unless a direct focus-escape shortcut (alt+1..5) is pressed.
-      const terminalHasFocus = isTerminalFocused();
-      const scope = computeScopeSnapshot(event.target);
-
-      // Ignore bare modifier keys so sequences aren't cancelled by pressing Shift/Alt.
       if (
         event.key === "Shift" ||
         event.key === "Control" ||
@@ -322,7 +306,33 @@ export function CustomKeyboardController() {
         return;
       }
 
-      // 1. Check pending 2-key sequence completion first.
+      // Unified Conversation reading / visual-select / copy mode handles its own bare keys first.
+      if (isConversationModeActive()) {
+        const handled = handleConversationModeKey(event, {
+          focusComposer,
+          onCopied: (kind) => {
+            toastManager.add({
+              type: "info",
+              title: kind === "selection" ? "Copied selection" : "Copied message",
+            });
+          },
+        });
+        if (handled) return;
+      }
+
+      // Bare Vim navigation inside the Threads sidebar (j/k/h/l/gg/G///Esc).
+      if (
+        handleSidebarVimKey(event, {
+          ensureSidebarOpen: () => openSidebarFn(true),
+          focusComposer,
+        })
+      ) {
+        return;
+      }
+
+      const terminalHasFocus = isTerminalFocused();
+      const scope = computeScopeSnapshot(event.target);
+
       if (pendingFirst.length > 0) {
         const candidates = pendingFirst;
         clearSequence();
@@ -339,10 +349,8 @@ export function CustomKeyboardController() {
             }
           }
         }
-        // If second key didn't match, fall through to check as fresh chord.
       }
 
-      // 2. Check if this key starts a 2-key sequence (only when not inside terminal).
       if (!terminalHasFocus) {
         const seqStarters = compiled.filter(
           (entry) =>
@@ -359,7 +367,6 @@ export function CustomKeyboardController() {
         }
       }
 
-      // 3. Check single-stroke bindings.
       for (const entry of compiled) {
         if (entry.sequence.length !== 1) continue;
         if (terminalHasFocus && !entry.binding.action.startsWith("focus.")) continue;
@@ -377,6 +384,7 @@ export function CustomKeyboardController() {
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
       clearSequence();
+      exitConversationMode();
       window.removeEventListener("keydown", onKeyDown, true);
     };
   }, [readLatestState]);
@@ -434,6 +442,38 @@ export function CustomKeyboardController() {
               </div>
             </div>
           ))}
+
+          <div>
+            <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              Inside Focused Modes (Bare Keys)
+            </h3>
+            <div className="divide-y divide-border/50 rounded-lg border border-border/60 text-xs">
+              <div className="flex items-center justify-between gap-4 px-3 py-1.5">
+                <span className="text-foreground">
+                  Conversation: move caret, visual select, copy, exit to composer
+                </span>
+                <kbd className="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
+                  hjkl / wb / 0$ / gg G / v V / y / Esc i
+                </kbd>
+              </div>
+              <div className="flex items-center justify-between gap-4 px-3 py-1.5">
+                <span className="text-foreground">
+                  Sidebar: move, collapse/expand, top/bottom, search, exit
+                </span>
+                <kbd className="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
+                  j k / h l / gg G / / / Esc
+                </kbd>
+              </div>
+              <div className="flex items-center justify-between gap-4 px-3 py-1.5">
+                <span className="text-foreground">
+                  Composer Vim: redo, cut-to-yank, move lines, select all
+                </span>
+                <kbd className="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
+                  U / Space+d / J K / Ctrl+a
+                </kbd>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>

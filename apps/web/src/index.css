@@ -2910,3 +2910,41 @@ code {
   background: color-mix(in srgb, #f59e0b 22%, transparent);
   color: #f59e0b;
 }
+
+/* Custom keyboard: subtle conversation reading / visual-copy mode badge. */
+[data-workspace-area="conversation"][data-conversation-mode] {
+  position: relative;
+}
+
+[data-workspace-area="conversation"][data-conversation-mode]::after {
+  position: absolute;
+  top: 8px;
+  right: 14px;
+  z-index: 30;
+  pointer-events: none;
+  border-radius: 4px;
+  padding: 2px 7px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+}
+
+[data-workspace-area="conversation"][data-conversation-mode="normal"]::after {
+  content: "NAV · v select · y copy";
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+  color: var(--primary);
+}
+
+[data-workspace-area="conversation"][data-conversation-mode="visual"]::after {
+  content: "VISUAL · y copy";
+  background: color-mix(in srgb, #f59e0b 22%, transparent);
+  color: #f59e0b;
+}
+
+[data-workspace-area="conversation"][data-conversation-mode="visual-line"]::after {
+  content: "V-LINE · y copy";
+  background: color-mix(in srgb, #f59e0b 22%, transparent);
+  color: #f59e0b;
+}

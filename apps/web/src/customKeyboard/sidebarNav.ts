@@ -9,9 +9,9 @@ import { isLatestRunSettled } from "../session-logic";
 import { readThreadShell } from "../state/entities";
 import { useUiStateStore } from "../uiStateStore";
 
-export type SidebarSectionKey = "pinned" | "active" | "working" | "snoozed" | "settled";
-
 const SIDEBAR_AREA_SELECTOR = '[data-workspace-area="sidebar"]';
+
+let sidebarPendingG = false;
 
 function isVisibleElement(el: HTMLElement | null): el is HTMLElement {
   if (!el || !el.isConnected) return false;
@@ -30,7 +30,7 @@ function focusElementCleanly(el: HTMLElement): boolean {
 
 /** Focuses a specific workspace area directly, optionally ensuring the sidebar is open. */
 export function focusWorkspaceAreaDirect(
-  area: "sidebar" | "conversation" | "composer" | "panel" | "terminal",
+  area: "sidebar" | "composer",
   options: {
     ensureSidebarOpen?: () => void;
     activeThreadKey?: string | null;
@@ -47,60 +47,31 @@ export function focusWorkspaceAreaDirect(
     return true;
   }
 
-  if (area === "sidebar") {
-    options.ensureSidebarOpen?.();
-    const tryFocusSidebar = () => {
-      const sidebar = document.querySelector<HTMLElement>(SIDEBAR_AREA_SELECTOR);
-      if (!isVisibleElement(sidebar)) {
-        requestWorkspaceFocus({ area: "sidebar" });
-        return;
-      }
-      if (options.activeThreadKey) {
-        const activeRow = sidebar.querySelector<HTMLElement>(
-          `[data-sidebar-row="${CSS.escape(options.activeThreadKey)}"]`,
-        );
-        if (isVisibleElement(activeRow)) {
-          focusElementCleanly(activeRow);
-          return;
-        }
-      }
-      const firstRow = sidebar.querySelector<HTMLElement>("[data-sidebar-row]");
-      if (isVisibleElement(firstRow)) {
-        focusElementCleanly(firstRow);
-        return;
-      }
+  options.ensureSidebarOpen?.();
+  const tryFocusSidebar = () => {
+    const sidebar = document.querySelector<HTMLElement>(SIDEBAR_AREA_SELECTOR);
+    if (!isVisibleElement(sidebar)) {
       requestWorkspaceFocus({ area: "sidebar" });
-    };
-    requestAnimationFrame(tryFocusSidebar);
-    return true;
-  }
-
-  if (area === "conversation") {
-    const scroller = document.querySelector<HTMLElement>(
-      '[data-workspace-area="conversation"] [data-workspace-focus-default], [data-workspace-area="conversation"]',
-    );
-    if (isVisibleElement(scroller)) {
-      return focusElementCleanly(scroller);
+      return;
     }
-    requestWorkspaceFocus({ area: "conversation" });
-    return true;
-  }
-
-  if (area === "panel") {
-    const panel = document.querySelector<HTMLElement>('[data-workspace-area="panel"]');
-    if (!isVisibleElement(panel)) return false;
-    requestWorkspaceFocus({ area: "panel" });
-    return true;
-  }
-
-  if (area === "terminal") {
-    const terminal = document.querySelector<HTMLElement>('[data-workspace-area="terminal"]');
-    if (!isVisibleElement(terminal)) return false;
-    requestWorkspaceFocus({ area: "terminal" });
-    return true;
-  }
-
-  return false;
+    if (options.activeThreadKey) {
+      const activeRow = sidebar.querySelector<HTMLElement>(
+        `[data-sidebar-row="${CSS.escape(options.activeThreadKey)}"]`,
+      );
+      if (isVisibleElement(activeRow)) {
+        focusElementCleanly(activeRow);
+        return;
+      }
+    }
+    const firstRow = sidebar.querySelector<HTMLElement>("[data-sidebar-row]");
+    if (isVisibleElement(firstRow)) {
+      focusElementCleanly(firstRow);
+      return;
+    }
+    requestWorkspaceFocus({ area: "sidebar" });
+  };
+  requestAnimationFrame(tryFocusSidebar);
+  return true;
 }
 
 /** Opens the sidebar if collapsed and focuses the sidebar's thread filter input. */
@@ -120,140 +91,89 @@ export function focusSidebarSearchInput(ensureSidebarOpen?: () => void): boolean
   return true;
 }
 
-/** Collects visible sidebar section anchor rows (first row of each section or shelf toggle). */
-function collectSectionAnchors(): Array<{ section: string; element: HTMLElement }> {
-  const sidebar = document.querySelector<HTMLElement>(SIDEBAR_AREA_SELECTOR);
-  if (!isVisibleElement(sidebar)) return [];
+/** Handles bare Vim navigation keys (j/k/h/l/gg/G///Esc) when a non-editable sidebar row is focused. */
+export function handleSidebarVimKey(
+  event: KeyboardEvent,
+  callbacks: { ensureSidebarOpen: () => void; focusComposer: () => void },
+): boolean {
+  if (event.metaKey || event.ctrlKey || event.altKey) return false;
+  const active = document.activeElement as HTMLElement | null;
+  if (!active || active.closest(SIDEBAR_AREA_SELECTOR) === null) return false;
+  if (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable) {
+    return false;
+  }
 
-  const seen = new Set<string>();
-  const anchors: Array<{ section: string; element: HTMLElement }> = [];
-  const candidates = sidebar.querySelectorAll<HTMLElement>(
-    "[data-sidebar-section], [data-sidebar-row^='shelf:']",
-  );
-
-  for (const el of candidates) {
-    const rowAttr = el.getAttribute("data-sidebar-row");
-    if (rowAttr?.startsWith("shelf:")) {
-      const shelfName = rowAttr.slice("shelf:".length);
-      if (!seen.has(shelfName) && isVisibleElement(el)) {
-        seen.add(shelfName);
-        anchors.push({ section: shelfName, element: el });
-      }
-      continue;
-    }
-
-    const section = el.getAttribute("data-sidebar-section");
-    if (!section || seen.has(section)) continue;
-    const focusTarget =
-      el.querySelector<HTMLElement>("[data-sidebar-row]") ??
-      (el.hasAttribute("data-sidebar-row") ? el : null);
-    if (isVisibleElement(focusTarget)) {
-      seen.add(section);
-      anchors.push({ section, element: focusTarget });
+  const key = event.key;
+  if (sidebarPendingG) {
+    sidebarPendingG = false;
+    if (key === "g") {
+      event.preventDefault();
+      event.stopPropagation();
+      const sidebar = document.querySelector<HTMLElement>(SIDEBAR_AREA_SELECTOR);
+      const firstRow = sidebar
+        ? Array.from(sidebar.querySelectorAll<HTMLElement>("[data-sidebar-row]")).find(
+            isVisibleElement,
+          )
+        : null;
+      if (firstRow) focusElementCleanly(firstRow);
+      return true;
     }
   }
 
-  return anchors;
-}
+  const dispatchArrow = (arrowKey: "ArrowDown" | "ArrowUp" | "ArrowLeft" | "ArrowRight") => {
+    event.preventDefault();
+    event.stopPropagation();
+    active.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: arrowKey,
+        code: arrowKey,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    return true;
+  };
 
-/** Jumps focus to a specific named sidebar section (pinned, active, working, snoozed, settled). */
-export function focusSidebarSection(
-  section: SidebarSectionKey,
-  ensureSidebarOpen?: () => void,
-): boolean {
-  ensureSidebarOpen?.();
-  requestAnimationFrame(() => {
-    const anchors = collectSectionAnchors();
-    const match = anchors.find((a) => a.section === section);
-    if (match) {
-      focusElementCleanly(match.element);
+  switch (key) {
+    case "j":
+      return dispatchArrow("ArrowDown");
+    case "k":
+      return dispatchArrow("ArrowUp");
+    case "h":
+      return dispatchArrow("ArrowLeft");
+    case "l":
+      return dispatchArrow("ArrowRight");
+    case "g":
+      event.preventDefault();
+      event.stopPropagation();
+      sidebarPendingG = true;
+      return true;
+    case "G": {
+      event.preventDefault();
+      event.stopPropagation();
+      const sidebar = document.querySelector<HTMLElement>(SIDEBAR_AREA_SELECTOR);
+      const rows = sidebar
+        ? Array.from(sidebar.querySelectorAll<HTMLElement>("[data-sidebar-row]")).filter(
+            isVisibleElement,
+          )
+        : [];
+      const lastRow = rows[rows.length - 1];
+      if (lastRow) focusElementCleanly(lastRow);
+      return true;
     }
-  });
-  return true;
-}
-
-/** Cycles focus between visible sidebar sections. */
-export function stepSidebarSection(direction: 1 | -1, ensureSidebarOpen?: () => void): boolean {
-  ensureSidebarOpen?.();
-  requestAnimationFrame(() => {
-    const anchors = collectSectionAnchors();
-    if (anchors.length === 0) return;
-
-    const active = document.activeElement as HTMLElement | null;
-    const currentSection =
-      active
-        ?.closest<HTMLElement>("[data-sidebar-section]")
-        ?.getAttribute("data-sidebar-section") ??
-      active
-        ?.closest<HTMLElement>("[data-sidebar-row^='shelf:']")
-        ?.getAttribute("data-sidebar-row")
-        ?.slice("shelf:".length) ??
-      null;
-
-    const currentIdx = currentSection ? anchors.findIndex((a) => a.section === currentSection) : -1;
-    const nextIdx =
-      currentIdx === -1
-        ? direction === 1
-          ? 0
-          : anchors.length - 1
-        : (currentIdx + direction + anchors.length) % anchors.length;
-
-    const target = anchors[nextIdx];
-    if (target) focusElementCleanly(target.element);
-  });
-  return true;
-}
-
-/** Cycles focus between visible project folders and thread groups in the sidebar. */
-export function stepSidebarGroup(direction: 1 | -1, ensureSidebarOpen?: () => void): boolean {
-  ensureSidebarOpen?.();
-  requestAnimationFrame(() => {
-    const sidebar = document.querySelector<HTMLElement>(SIDEBAR_AREA_SELECTOR);
-    if (!isVisibleElement(sidebar)) return;
-
-    const headers = Array.from(
-      sidebar.querySelectorAll<HTMLElement>(
-        '[data-project-folder], [data-sidebar-row^="group:"], [data-sidebar-row^="thread-group:"]',
-      ),
-    ).filter(isVisibleElement);
-
-    // Fallback: include any collapsible button row that owns children via aria-expanded
-    const targets =
-      headers.length > 0
-        ? headers
-        : Array.from(
-            sidebar.querySelectorAll<HTMLElement>("[data-sidebar-row][aria-expanded]"),
-          ).filter(isVisibleElement);
-
-    if (targets.length === 0) return;
-
-    const active = document.activeElement as HTMLElement | null;
-    const currentIdx = active
-      ? targets.findIndex((el) => el === active || el.contains(active))
-      : -1;
-
-    let nextIdx: number;
-    if (currentIdx !== -1) {
-      nextIdx = (currentIdx + direction + targets.length) % targets.length;
-    } else if (active) {
-      // If focused on a thread inside a group, jump relative to its position in document order.
-      const idxAfter = targets.findIndex(
-        (el) => (active.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
-      );
-      if (direction === 1) {
-        nextIdx = idxAfter === -1 ? 0 : idxAfter;
-      } else {
-        nextIdx =
-          idxAfter === -1 ? targets.length - 1 : (idxAfter - 1 + targets.length) % targets.length;
-      }
-    } else {
-      nextIdx = direction === 1 ? 0 : targets.length - 1;
-    }
-
-    const target = targets[nextIdx];
-    if (target) focusElementCleanly(target);
-  });
-  return true;
+    case "/":
+      event.preventDefault();
+      event.stopPropagation();
+      focusSidebarSearchInput(callbacks.ensureSidebarOpen);
+      return true;
+    case "Escape":
+      event.preventDefault();
+      event.stopPropagation();
+      callbacks.focusComposer();
+      return true;
+    default:
+      return false;
+  }
 }
 
 /** Triggers inline rename (F2) on the active thread's sidebar row. */
@@ -331,42 +251,25 @@ function threadNeedsAttention(ref: ScopedThreadRef): boolean {
   return hasUnseenCompletion(threadForUnread);
 }
 
-function threadIsWorking(ref: ScopedThreadRef): boolean {
-  const shell = readThreadShell(ref);
-  if (!shell || shell.archivedAt !== null) return false;
-  const status = shell.runtime?.status;
-  return (
-    shell.remoteWorking ||
-    (status === "running" && shell.blockedOnThreadWait !== true) ||
-    status === "waiting" ||
-    status === "preparing" ||
-    status === "starting" ||
-    status === "queued"
-  );
-}
-
-/** Finds the next/previous thread in sidebar order matching a predicate. */
 function findNextMatchingThread(
   activeThreadRef: ScopedThreadRef | null,
   predicate: (ref: ScopedThreadRef) => boolean,
   direction: 1 | -1 = 1,
 ): ScopedThreadRef | null {
-  const visibleRefs = collectVisibleSidebarThreadRefs();
-  if (visibleRefs.length === 0) return null;
+  const refs = collectVisibleSidebarThreadRefs();
+  if (refs.length === 0) return null;
 
   const activeKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
-  const startIdx = activeKey
-    ? visibleRefs.findIndex((ref) => scopedThreadKey(ref) === activeKey)
-    : -1;
+  const startIdx = activeKey ? refs.findIndex((r) => scopedThreadKey(r) === activeKey) : -1;
 
-  for (let step = 1; step <= visibleRefs.length; step++) {
+  for (let step = 1; step <= refs.length; step++) {
     const idx =
       startIdx === -1
         ? direction === 1
           ? step - 1
-          : visibleRefs.length - step
-        : (startIdx + direction * step + visibleRefs.length) % visibleRefs.length;
-    const candidate = visibleRefs[idx];
+          : refs.length - step
+        : (startIdx + direction * step + refs.length * 2) % refs.length;
+    const candidate = refs[idx];
     if (!candidate) continue;
     if (activeKey && scopedThreadKey(candidate) === activeKey) continue;
     if (predicate(candidate)) return candidate;
@@ -374,15 +277,16 @@ function findNextMatchingThread(
   return null;
 }
 
+export function stepVisibleThread(
+  activeThreadRef: ScopedThreadRef | null,
+  direction: 1 | -1 = 1,
+): ScopedThreadRef | null {
+  return findNextMatchingThread(activeThreadRef, () => true, direction);
+}
+
 export function findNextAttentionThread(
   activeThreadRef: ScopedThreadRef | null,
   direction: 1 | -1 = 1,
 ): ScopedThreadRef | null {
   return findNextMatchingThread(activeThreadRef, threadNeedsAttention, direction);
-}
-
-export function findNextWorkingThread(
-  activeThreadRef: ScopedThreadRef | null,
-): ScopedThreadRef | null {
-  return findNextMatchingThread(activeThreadRef, threadIsWorking, 1);
 }

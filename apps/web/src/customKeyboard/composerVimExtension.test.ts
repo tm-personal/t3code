@@ -125,59 +125,65 @@ describe("ComposerVimExtension", () => {
     h.cleanup();
   });
 
-  it("supports operators, text objects, yank/paste, undo/redo, and join", () => {
-    const h = createHarness(["one two three", "second line", "third line"], 5);
+  it("treats d/c/x as black-hole deletes while Space+d cuts to yank and U redoes", () => {
+    const h = createHarness(["one two three", "second line", "third line"], 1);
     h.press("Escape");
-    h.press("w"); // cursor on "two"
 
-    // Delete inner word
-    h.press("d");
-    h.press("i");
-    h.press("w");
-    expect(h.text()).toBe("one  three\nsecond line\nthird line");
+    // Yank first line
+    h.press("y");
+    h.press("y");
 
-    // Undo and redo
-    h.press("u");
-    expect(h.text()).toBe("one two three\nsecond line\nthird line");
-    h.press("r", { ctrlKey: true });
-    expect(h.text()).toBe("one  three\nsecond line\nthird line");
-
-    // Undo back and delete whole line + paste below
-    h.press("u");
+    // Move to second line and black-hole delete it with dd
+    h.press("j");
     h.press("d");
     h.press("d");
-    expect(h.text()).toBe("second line\nthird line");
+    expect(h.text()).toBe("one two three\nthird line");
 
+    // Pasting still pastes "one two three" because dd did not clobber yank register
     h.press("p");
-    expect(h.text()).toBe("second line\none two three\nthird line");
+    expect(h.text()).toBe("one two three\nthird line\none two three");
 
-    // Join lines with J
+    // Undo and redo with U (nvim custom redo)
+    h.press("u");
+    expect(h.text()).toBe("one two three\nthird line");
+    h.press("U");
+    expect(h.text()).toBe("one two three\nthird line\none two three");
+
+    // Space+dd cuts into yank register
     h.press("g");
     h.press("g");
-    h.press("J");
-    expect(h.text()).toBe("second line one two three\nthird line");
+    h.press("j");
+    h.press(" ");
+    h.press("d");
+    h.press("d");
+    expect(h.text()).toBe("one two three\none two three");
+    h.press("p");
+    expect(h.text()).toBe("one two three\none two three\nthird line");
     h.cleanup();
   });
 
-  it("deletes full lines in Visual-Line mode and linewise motions like dj", () => {
-    const h = createHarness(["line 1", "line 2", "line 3"], 1);
+  it("moves lines down and up with J and K in Normal and Visual modes and selects all with Ctrl+a", () => {
+    const h = createHarness(["alpha", "beta", "gamma"], 1);
     h.press("Escape");
 
-    h.press("V");
-    expect(h.mode()).toBe("visual-line");
-    h.press("j");
-    h.press("d");
-    expect(h.mode()).toBe("normal");
-    expect(h.text()).toBe("line 3");
+    h.press("J");
+    expect(h.text()).toBe("beta\nalpha\ngamma");
 
-    // Undo and test dj
-    h.press("u");
-    expect(h.text()).toBe("line 1\nline 2\nline 3");
-    h.press("g");
-    h.press("g");
-    h.press("d");
+    h.press("K");
+    expect(h.text()).toBe("alpha\nbeta\ngamma");
+
+    // Visual-line move two lines down
+    h.press("V");
     h.press("j");
-    expect(h.text()).toBe("line 3");
+    h.press("J");
+    expect(h.text()).toBe("gamma\nalpha\nbeta");
+
+    // Ctrl+a selects entire document
+    h.press("Escape");
+    h.press("a", { ctrlKey: true });
+    expect(h.mode()).toBe("visual-line");
+    h.press("d");
+    expect(h.text()).toBe("");
     h.cleanup();
   });
 
@@ -209,7 +215,6 @@ describe("ComposerVimExtension", () => {
     const res = h.press("Escape");
     expect(res.handled).toBe(false);
 
-    // Restore enabled state for subsequent tests
     expect(toggleComposerVimEnabled()).toBe(true);
     expect(h.mode()).toBe("insert");
     h.cleanup();
