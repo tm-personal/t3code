@@ -106,4 +106,31 @@ describe("customKeyboard keymap", () => {
       }),
     ).toBe(false);
   });
+
+  it("keeps plain, pinned and attention thread chords distinct for both directions", () => {
+    const bindings = compileBindings(DEFAULT_CUSTOM_KEYMAP);
+    for (const [code, direction] of [
+      ["KeyI", "next"],
+      ["KeyO", "prev"],
+    ] as const) {
+      const match = (modifiers: Partial<KeyboardEvent>) => {
+        const event = fakeEvent({ key: "Dead", code, altKey: true, ...modifiers });
+        return bindings
+          .filter(({ chord }) => matchesChord(event, chord, "MacIntel"))
+          .map(({ binding }) => binding.action);
+      };
+      expect(match({})).toEqual([`thread.${direction}`]);
+      expect(match({ shiftKey: true })).toEqual([`thread.${direction}Pinned`]);
+      expect(match({ ctrlKey: true })).toEqual([`thread.${direction}Attention`]);
+      expect(match({ ctrlKey: true, shiftKey: true })).toEqual([]);
+    }
+  });
+
+  it("rejects sequence overrides without intercepting bare g", () => {
+    const bindings = ["g g", "ctrl+k ctrl+i", "alt + f"].map((keys) => ({
+      ...DEFAULT_CUSTOM_KEYMAP[0]!,
+      keys,
+    }));
+    expect(compileBindings(bindings).map(({ chord }) => chord.key)).toEqual(["f"]);
+  });
 });

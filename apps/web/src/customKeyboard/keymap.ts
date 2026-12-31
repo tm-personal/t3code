@@ -1,6 +1,6 @@
 // oxlint-disable t3code/no-untranslated-copy -- personal custom keymap descriptions intentionally stay outside upstream i18n catalogs
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import type { CustomKeyBinding, CustomKeyboardAction, CustomWhenScope } from "./types";
+import type { CustomKeyBinding, CustomWhenScope } from "./types";
 
 const CUSTOM_KEYMAP_STORAGE_KEY = "t3code_custom_keymap_overrides_v1";
 
@@ -245,9 +245,9 @@ export interface ParsedChord {
   readonly modKey: boolean;
 }
 
-export interface CompiledBinding {
+interface CompiledBinding {
   readonly binding: CustomKeyBinding;
-  readonly sequence: ReadonlyArray<ParsedChord>;
+  readonly chord: ParsedChord;
 }
 
 const KEY_ALIASES: Record<string, string> = {
@@ -295,7 +295,7 @@ export function parseChord(raw: string): ParsedChord | null {
     else if (token === "shift") shiftKey = true;
     else if (token === "alt" || token === "opt" || token === "option") altKey = true;
     else {
-      if (key !== null) return null;
+      if (key !== null || /\s/.test(token)) return null;
       key = KEY_ALIASES[token] ?? token;
     }
   }
@@ -309,19 +309,8 @@ export function compileBindings(
 ): ReadonlyArray<CompiledBinding> {
   const compiled: CompiledBinding[] = [];
   for (const binding of bindings) {
-    const parts = binding.keys.trim().split(/\s+/).filter(Boolean);
-    if (parts.length === 0 || parts.length > 2) continue;
-    const sequence: ParsedChord[] = [];
-    let valid = true;
-    for (const part of parts) {
-      const parsed = parseChord(part);
-      if (!parsed) {
-        valid = false;
-        break;
-      }
-      sequence.push(parsed);
-    }
-    if (valid) compiled.push({ binding, sequence });
+    const chord = parseChord(binding.keys);
+    if (chord) compiled.push({ binding, chord });
   }
   return compiled;
 }
@@ -399,7 +388,7 @@ export function loadActiveCustomKeymap(): ReadonlyArray<CustomKeyBinding> {
 
     return DEFAULT_CUSTOM_KEYMAP.flatMap((entry) => {
       if (!(entry.action in parsed)) return [entry];
-      const override = parsed[entry.action as CustomKeyboardAction];
+      const override = parsed[entry.action];
       if (override === null || override === "") return [];
       if (typeof override === "string") return [{ ...entry, keys: override }];
       return [entry];

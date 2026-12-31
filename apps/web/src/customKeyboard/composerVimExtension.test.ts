@@ -1,5 +1,6 @@
+import type { Editor } from "@tiptap/core";
 import { history } from "@tiptap/pm/history";
-import { Schema } from "@tiptap/pm/model";
+import { Schema, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { describe, expect, it } from "vite-plus/test";
@@ -15,16 +16,20 @@ const schema = new Schema({
   },
 });
 
-function createHarness(lines: ReadonlyArray<string>, initialCursor?: number) {
+function createHarness(lines: ReadonlyArray<string | ProseMirrorNode>, initialCursor?: number) {
   const paragraphs = lines.map((line) =>
-    line.length > 0 ? schema.node("paragraph", null, schema.text(line)) : schema.node("paragraph"),
+    typeof line !== "string"
+      ? line
+      : line.length > 0
+        ? schema.node("paragraph", null, schema.text(line))
+        : schema.node("paragraph"),
   );
   const doc = schema.node("doc", null, paragraphs);
   const plugins = ComposerVimExtension.config.addProseMirrorPlugins!.call({
     name: ComposerVimExtension.name,
     options: {},
     storage: {},
-    editor: {} as never,
+    editor: {} as Editor,
     type: null,
     parent: undefined,
   });
@@ -77,12 +82,15 @@ function createHarness(lines: ReadonlyArray<string>, initialCursor?: number) {
     return { handled, prevented, stopped };
   };
 
+  const keys = (...sequence: string[]) => {
+    for (const key of sequence) press(key);
+  };
   const text = () => state.doc.textBetween(0, state.doc.content.size, "\n");
   const mode = () => attrs.get("data-vim-mode") ?? null;
   const cursor = () => state.selection.head;
   const cleanup = () => viewLifecycle?.destroy?.();
 
-  return { press, text, mode, cursor, getState: () => state, cleanup };
+  return { press, keys, text, mode, cursor, getState: () => state, cleanup };
 }
 
 describe("ComposerVimExtension", () => {
@@ -96,6 +104,16 @@ describe("ComposerVimExtension", () => {
     expect(res.stopped).toBe(true);
     expect(h.mode()).toBe("normal");
     expect(h.cursor()).toBe(5);
+    // Clean Normal Esc bubbles so an empty composer can still trigger T3's thread.stop,
+    // while Esc with a pending operator cancels the operator without bubbling.
+    expect(h.press("Escape").handled).toBe(false);
+    h.press("d");
+    expect(h.press("Escape").stopped).toBe(true);
+    h.press("w");
+    expect(h.text()).toBe("hello world");
+    expect(h.press("Enter").handled).toBe(false);
+    expect(h.press("Tab").handled).toBe(false);
+    expect(h.press("j", { altKey: true }).handled).toBe(false);
     h.cleanup();
   });
 
@@ -217,6 +235,77 @@ describe("ComposerVimExtension", () => {
 
     expect(toggleComposerVimEnabled()).toBe(true);
     expect(h.mode()).toBe("insert");
+    h.cleanup();
+  });
+
+  it("undoes adjacent normal edits separately and preserves the register across x and ciw", () => {
+    const h = createHarness(["one two"]);
+    h.keys("Escape", "y", "i", "w", "x", "x");
+    expect(h.text()).toBe("e two");
+    h.press("u");
+    expect(h.text()).toBe("ne two");
+    h.press("r", { ctrlKey: true });
+    expect(h.text()).toBe("e two");
+    h.keys("w", "c", "i", "w");
+    expect(h.mode()).toBe("insert");
+    expect(h.text()).toBe("e ");
+    h.keys("Escape", "p");
+    expect(h.text()).toBe("e one");
+    h.cleanup();
+  });
+
+  it("cuts and restores an inline chip without dropping attributes or splitting a surrogate pair", () => {
+    const chip = schema.node("mention", { label: "@readme" });
+    const line = schema.node("paragraph", null, [schema.text("🙂"), chip, schema.text("ok")]);
+    const h = createHarness([line]);
+    h.keys("Escape", "l");
+    expect(h.cursor()).toBe(3);
+    h.keys(" ", "d", "l");
+    expect(h.getState().doc.firstChild?.childCount).toBe(1);
+    h.press("P");
+    expect(h.getState().doc.firstChild?.eq(line)).toBe(true);
+    h.cleanup();
+  });
+
+  it("keeps a backward visual-line selection oriented when moved and cut", () => {
+    const h = createHarness(["first", "second", "third", "fourth"]);
+    h.keys("Escape", "2", "j", "V", "k", "K");
+    expect(h.text()).toBe("second\nthird\nfirst\nfourth");
+    expect(h.cursor()).toBe(1);
+    h.keys(" ", "d");
+    expect(h.text()).toBe("first\nfourth");
+    h.press("P");
+    expect(h.text()).toBe("second\nthird\nfirst\nfourth");
+    h.cleanup();
+  });
+
+  it("round trips a blank line and leaves a valid text cursor after counted deletes", () => {
+    const h = createHarness(["", "last"]);
+    h.keys("Escape", " ", "d", "d", "P");
+    expect(h.text()).toBe("\nlast");
+    h.keys("9", "d", "d");
+    expect(h.getState().doc.childCount).toBe(1);
+    expect(h.text()).toBe("");
+    expect(h.cursor()).toBe(1);
+    h.keys("c", "c");
+    expect(h.mode()).toBe("insert");
+    h.cleanup();
+  });
+  it("avoids a split character when vertical motion lands inside an emoji", () => {
+    const h = createHarness(["ab", "🙂ok"]);
+    h.keys("Escape", "l", "j", "x");
+    expect(h.text()).toBe("ab\nok");
+    h.cleanup();
+  });
+
+  it("counts word motions through empty paragraphs and cuts an around-word object", () => {
+    const h = createHarness(["one two", "", "three four"]);
+    h.keys("Escape", "3", "w");
+    expect(h.cursor()).toBe(12);
+    h.keys(" ", "d", "a", "w");
+    expect(h.text()).toBe("one two\n\nfour");
+    h.press("P");
+    expect(h.text()).toBe("one two\n\nthree four");
     h.cleanup();
   });
 });

@@ -1,19 +1,16 @@
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
-import { hasUnseenRunFailure } from "@t3tools/client-runtime/state/thread-settled";
-
-import { resolveThreadLastVisitedAt } from "../components/Sidebar.logic";
+import { isEditableFocused } from "../lib/editableFocus";
+import { eventDocument } from "../lib/ownerWindow";
 import { requestWorkspaceFocus } from "../lib/workspaceFocus";
-import { isLatestRunSettled } from "../session-logic";
-import { readThreadShell } from "../state/entities";
-import { useUiStateStore } from "../uiStateStore";
 
 export type SidebarRowTriageAction = "settle" | "pin" | "snooze" | "archive";
 
 const SIDEBAR_AREA_SELECTOR = '[data-workspace-area="sidebar"]';
 
-let sidebarPendingG = false;
+const pendingG = new WeakMap<Document, number>();
+const DOUBLE_G_MS = 700;
+const triageKeys = { s: "settle", p: "pin", z: "snooze", x: "archive" } as const;
 
 function isVisibleElement(el: HTMLElement | null): el is HTMLElement {
   if (!el || !el.isConnected) return false;
@@ -27,7 +24,8 @@ function isVisibleElement(el: HTMLElement | null): el is HTMLElement {
 function focusElementCleanly(el: HTMLElement): boolean {
   el.scrollIntoView({ block: "nearest" });
   el.focus({ preventScroll: true });
-  return document.activeElement === el || el.contains(document.activeElement);
+  const active = el.ownerDocument.activeElement;
+  return active === el || el.contains(active);
 }
 
 /** Focuses a specific workspace area directly, optionally ensuring the sidebar is open. */
@@ -36,24 +34,26 @@ export function focusWorkspaceAreaDirect(
   options: {
     ensureSidebarOpen?: () => void;
     activeThreadKey?: string | null;
+    doc?: Document;
   } = {},
 ): boolean {
+  const doc = options.doc ?? document;
   if (area === "composer") {
-    const editable = document.querySelector<HTMLElement>(
+    const editable = doc.querySelector<HTMLElement>(
       '[data-workspace-area="composer"] [contenteditable="true"]',
     );
     if (isVisibleElement(editable)) {
       return focusElementCleanly(editable);
     }
-    requestWorkspaceFocus({ area: "composer" });
+    requestWorkspaceFocus({ area: "composer" }, doc);
     return true;
   }
 
   options.ensureSidebarOpen?.();
   const tryFocusSidebar = () => {
-    const sidebar = document.querySelector<HTMLElement>(SIDEBAR_AREA_SELECTOR);
+    const sidebar = doc.querySelector<HTMLElement>(SIDEBAR_AREA_SELECTOR);
     if (!isVisibleElement(sidebar)) {
-      requestWorkspaceFocus({ area: "sidebar" });
+      requestWorkspaceFocus({ area: "sidebar" }, doc);
       return;
     }
     if (options.activeThreadKey) {
@@ -70,17 +70,20 @@ export function focusWorkspaceAreaDirect(
       focusElementCleanly(firstRow);
       return;
     }
-    requestWorkspaceFocus({ area: "sidebar" });
+    requestWorkspaceFocus({ area: "sidebar" }, doc);
   };
   requestAnimationFrame(tryFocusSidebar);
   return true;
 }
 
 /** Opens the sidebar if collapsed and focuses the sidebar's thread filter input. */
-export function focusSidebarSearchInput(ensureSidebarOpen?: () => void): boolean {
+export function focusSidebarSearchInput(
+  ensureSidebarOpen?: () => void,
+  doc: Document = document,
+): boolean {
   ensureSidebarOpen?.();
   requestAnimationFrame(() => {
-    const sidebar = document.querySelector<HTMLElement>(SIDEBAR_AREA_SELECTOR);
+    const sidebar = doc.querySelector<HTMLElement>(SIDEBAR_AREA_SELECTOR);
     if (!sidebar) return;
     const input = sidebar.querySelector<HTMLInputElement>(
       'input[type="search"], input[role="combobox"], input[placeholder*="Filter"], input[placeholder*="Search"]',
@@ -93,13 +96,12 @@ export function focusSidebarSearchInput(ensureSidebarOpen?: () => void): boolean
   return true;
 }
 
-function focusedSidebarThreadRef(active: HTMLElement): ScopedThreadRef | null {
-  const item = active.closest<HTMLElement>("[data-thread-item]");
-  const key = item?.getAttribute("data-thread-item");
-  return key ? parseScopedThreadKey(key) : null;
+function dispatchKey(target: Element, key: string) {
+  target.dispatchEvent(
+    new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true }),
+  );
 }
 
-/** Handles bare Vim navigation and direct row triage inside the focused Threads sidebar. */
 export function handleSidebarVimKey(
   event: KeyboardEvent,
   callbacks: {
@@ -108,133 +110,75 @@ export function handleSidebarVimKey(
     onTriageThread: (ref: ScopedThreadRef, action: SidebarRowTriageAction) => void;
   },
 ): boolean {
-  if (event.metaKey || event.ctrlKey || event.altKey) return false;
-  const active = document.activeElement as HTMLElement | null;
-  if (!active || active.closest(SIDEBAR_AREA_SELECTOR) === null) return false;
-  if (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable) {
-    return false;
-  }
+  const doc = eventDocument(event);
+  const deadline = pendingG.get(doc);
+  pendingG.delete(doc);
+  if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return false;
+  const active = doc.activeElement;
+  const sidebar = active?.closest(SIDEBAR_AREA_SELECTOR);
+  if (!active || !sidebar || isEditableFocused(active)) return false;
 
   const key = event.key;
-  if (sidebarPendingG) {
-    sidebarPendingG = false;
-    if (key === "g") {
-      event.preventDefault();
-      event.stopPropagation();
-      const sidebar = document.querySelector<HTMLElement>(SIDEBAR_AREA_SELECTOR);
-      const firstRow = sidebar
-        ? Array.from(sidebar.querySelectorAll<HTMLElement>("[data-sidebar-row]")).find(
-            isVisibleElement,
-          )
-        : null;
-      if (firstRow) focusElementCleanly(firstRow);
-      return true;
-    }
-  }
-
-  const dispatchArrow = (arrowKey: "ArrowDown" | "ArrowUp" | "ArrowLeft" | "ArrowRight") => {
-    event.preventDefault();
-    event.stopPropagation();
-    active.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: arrowKey,
-        code: arrowKey,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    return true;
-  };
-
   switch (key) {
     case "j":
-      return dispatchArrow("ArrowDown");
     case "k":
-      return dispatchArrow("ArrowUp");
     case "h":
-      return dispatchArrow("ArrowLeft");
     case "l":
-      return dispatchArrow("ArrowRight");
+      dispatchKey(active, { j: "ArrowDown", k: "ArrowUp", h: "ArrowLeft", l: "ArrowRight" }[key]);
+      break;
     case "g":
-      event.preventDefault();
-      event.stopPropagation();
-      sidebarPendingG = true;
-      return true;
     case "G": {
-      event.preventDefault();
-      event.stopPropagation();
-      const sidebar = document.querySelector<HTMLElement>(SIDEBAR_AREA_SELECTOR);
-      const rows = sidebar
-        ? Array.from(sidebar.querySelectorAll<HTMLElement>("[data-sidebar-row]")).filter(
-            isVisibleElement,
-          )
-        : [];
-      const lastRow = rows[rows.length - 1];
-      if (lastRow) focusElementCleanly(lastRow);
-      return true;
+      if (key === "g" && (deadline === undefined || event.timeStamp > deadline)) {
+        pendingG.set(doc, event.timeStamp + DOUBLE_G_MS);
+        break;
+      }
+      const rows = Array.from(sidebar.querySelectorAll<HTMLElement>("[data-sidebar-row]"));
+      const target = key === "g" ? rows.find(isVisibleElement) : rows.findLast(isVisibleElement);
+      if (target) focusElementCleanly(target);
+      break;
     }
     case "/":
-      event.preventDefault();
-      event.stopPropagation();
-      focusSidebarSearchInput(callbacks.ensureSidebarOpen);
-      return true;
-    case "r": {
-      const row = active.closest<HTMLElement>("[data-sidebar-row]");
-      if (!row) return false;
-      event.preventDefault();
-      event.stopPropagation();
-      row.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "F2",
-          code: "F2",
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-      return true;
-    }
+      focusSidebarSearchInput(callbacks.ensureSidebarOpen, doc);
+      break;
+    case "r":
     case "m": {
-      const row = active.closest<HTMLElement>("[data-sidebar-row]");
+      const row = active.closest("[data-sidebar-row]");
       if (!row) return false;
-      event.preventDefault();
-      event.stopPropagation();
-      const rect = row.getBoundingClientRect();
-      row.dispatchEvent(
-        new PointerEvent("contextmenu", {
-          bubbles: true,
-          cancelable: true,
-          clientX: rect.left + Math.min(rect.width / 2, 120),
-          clientY: rect.top + rect.height / 2,
-          button: -1,
-        }),
-      );
-      return true;
+      if (key === "r") {
+        dispatchKey(row, "F2");
+      } else {
+        const rect = row.getBoundingClientRect();
+        row.dispatchEvent(
+          new PointerEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            clientX: rect.left + Math.min(rect.width / 2, 120),
+            clientY: rect.top + rect.height / 2,
+            button: -1,
+          }),
+        );
+      }
+      break;
     }
     case "s":
     case "p":
     case "z":
     case "x": {
-      const threadRef = focusedSidebarThreadRef(active);
-      if (!threadRef) return false;
-      event.preventDefault();
-      event.stopPropagation();
-      const actionMap: Record<"s" | "p" | "z" | "x", SidebarRowTriageAction> = {
-        s: "settle",
-        p: "pin",
-        z: "snooze",
-        x: "archive",
-      };
-      callbacks.onTriageThread(threadRef, actionMap[key]);
-      return true;
+      const id = active.closest("[data-thread-item]")?.getAttribute("data-thread-item");
+      const ref = id && parseScopedThreadKey(id);
+      if (!ref) return false;
+      callbacks.onTriageThread(ref, triageKeys[key]);
+      break;
     }
     case "Escape":
-      event.preventDefault();
-      event.stopPropagation();
       callbacks.focusComposer();
-      return true;
+      break;
     default:
       return false;
   }
+  event.preventDefault();
+  event.stopPropagation();
+  return true;
 }
 
 /** Triggers inline rename (F2) on the active thread's sidebar row. */
@@ -250,116 +194,7 @@ export function triggerActiveThreadRename(
     );
     if (!isVisibleElement(row)) return;
     focusElementCleanly(row);
-    row.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "F2",
-        code: "F2",
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
+    dispatchKey(row, "F2");
   });
   return true;
-}
-
-/** Collects visible sidebar thread refs in exact visual order. */
-function collectVisibleSidebarThreadRefs(): Array<ScopedThreadRef> {
-  const sidebar = document.querySelector<HTMLElement>(SIDEBAR_AREA_SELECTOR);
-  if (!sidebar) return [];
-  const items = sidebar.querySelectorAll<HTMLElement>("[data-thread-item]");
-  const refs: Array<ScopedThreadRef> = [];
-  const seen = new Set<string>();
-  for (const item of items) {
-    const key = item.getAttribute("data-thread-item");
-    if (!key || seen.has(key)) continue;
-    const parsed = parseScopedThreadKey(key);
-    if (!parsed) continue;
-    seen.add(key);
-    refs.push(parsed);
-  }
-  return refs;
-}
-
-function threadNeedsAttention(ref: ScopedThreadRef): boolean {
-  const shell = readThreadShell(ref);
-  if (!shell || shell.archivedAt !== null) return false;
-
-  if (
-    shell.hasPendingApprovals ||
-    shell.hasPendingUserInput ||
-    shell.pendingSubagentRequest === "approval" ||
-    shell.pendingSubagentRequest === "user_input" ||
-    (shell.pendingGuestMessageCount ?? 0) > 0
-  ) {
-    return true;
-  }
-
-  const localLastVisitedAtById = useUiStateStore.getState().threadLastVisitedAtById;
-  const localLastVisitedAt =
-    localLastVisitedAtById[scopedThreadKey(ref)] ?? localLastVisitedAtById[ref.threadId];
-  const lastVisitedAt = resolveThreadLastVisitedAt(shell.lastVisitedAt, localLastVisitedAt);
-  const threadForUnread = { ...shell, lastVisitedAt: lastVisitedAt ?? null };
-
-  if (hasUnseenRunFailure(threadForUnread)) return true;
-
-  const hasPlanReady =
-    !shell.hasPendingUserInput &&
-    shell.interactionMode === "plan" &&
-    isLatestRunSettled(shell.latestRun, shell.runtime) &&
-    shell.hasActionableProposedPlan;
-  if (hasPlanReady) return true;
-
-  return hasUnseenCompletion(threadForUnread);
-}
-
-function findNextMatchingThread(
-  activeThreadRef: ScopedThreadRef | null,
-  predicate: (ref: ScopedThreadRef) => boolean,
-  direction: 1 | -1 = 1,
-): ScopedThreadRef | null {
-  const refs = collectVisibleSidebarThreadRefs();
-  if (refs.length === 0) return null;
-
-  const activeKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
-  const startIdx = activeKey ? refs.findIndex((r) => scopedThreadKey(r) === activeKey) : -1;
-
-  for (let step = 1; step <= refs.length; step++) {
-    const idx =
-      startIdx === -1
-        ? direction === 1
-          ? step - 1
-          : refs.length - step
-        : (startIdx + direction * step + refs.length * 2) % refs.length;
-    const candidate = refs[idx];
-    if (!candidate) continue;
-    if (activeKey && scopedThreadKey(candidate) === activeKey) continue;
-    if (predicate(candidate)) return candidate;
-  }
-  return null;
-}
-
-export function stepVisibleThread(
-  activeThreadRef: ScopedThreadRef | null,
-  direction: 1 | -1 = 1,
-): ScopedThreadRef | null {
-  return findNextMatchingThread(activeThreadRef, () => true, direction);
-}
-
-export function findNextAttentionThread(
-  activeThreadRef: ScopedThreadRef | null,
-  direction: 1 | -1 = 1,
-): ScopedThreadRef | null {
-  return findNextMatchingThread(activeThreadRef, threadNeedsAttention, direction);
-}
-
-function threadIsPinned(ref: ScopedThreadRef): boolean {
-  const shell = readThreadShell(ref);
-  return shell !== null && shell.archivedAt === null && shell.pinnedAt !== null;
-}
-
-export function findNextPinnedThread(
-  activeThreadRef: ScopedThreadRef | null,
-  direction: 1 | -1 = 1,
-): ScopedThreadRef | null {
-  return findNextMatchingThread(activeThreadRef, threadIsPinned, direction);
 }

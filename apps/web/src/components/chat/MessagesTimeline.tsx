@@ -1,5 +1,5 @@
 import { readAloudController } from "../../speech/readAloud";
-import { registerTimelineNavController } from "../../customKeyboard/timelineRegistry";
+import { useTimelineNavController } from "../../customKeyboard/timelineRegistry";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
 import { toastReadAloudError } from "./ReadAloudButton";
@@ -1321,67 +1321,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
     };
   };
 
-  // Register custom keyboard timeline navigation (scroll + turn jumps via minimapItems).
-  const readCustomNavState = useStableCallback(() => ({
+  useTimelineNavController({
+    viewport: timelineViewportElement,
+    listRef,
     minimapItems,
     minimapCurrentIndex,
     navigateTimeline,
-  }));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the timeline scroll and turn navigation controller in the document registry while mounted
-  useEffect(() => {
-    const doc = timelineViewportElement?.ownerDocument ?? document;
-    return registerTimelineNavController(doc, {
-      scrollBy: (deltaY) => {
-        const node = listRef.current?.getScrollableNode();
-        if (!node) return false;
-        node.scrollBy({ top: deltaY, behavior: "auto" });
-        return true;
-      },
-      scrollHalfPage: (direction) => {
-        const node = listRef.current?.getScrollableNode();
-        if (!node) return false;
-        const step = Math.max(120, Math.round(node.clientHeight * 0.5));
-        node.scrollBy({ top: step * direction, behavior: "smooth" });
-        return true;
-      },
-      scrollToTop: () => {
-        const node = listRef.current?.getScrollableNode();
-        if (!node) return false;
-        readCustomNavState().navigateTimeline();
-        node.scrollTo({ top: 0, behavior: "smooth" });
-        return true;
-      },
-      scrollToBottom: () => {
-        const node = listRef.current?.getScrollableNode();
-        if (!node) return false;
-        node.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
-        return true;
-      },
-      jumpTurn: (direction) => {
-        const {
-          minimapItems: items,
-          minimapCurrentIndex: curIdx,
-          navigateTimeline: nav,
-        } = readCustomNavState();
-        if (items.length === 0) return false;
-        const nextIdx =
-          curIdx === null
-            ? direction === 1
-              ? 0
-              : items.length - 1
-            : Math.max(0, Math.min(items.length - 1, curIdx + direction));
-        const target = items[nextIdx];
-        if (!target) return false;
-        nav();
-        void listRef.current?.scrollToIndex({
-          index: target.rowIndex,
-          animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-          viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
-        });
-        return true;
-      },
-    });
-  }, [timelineViewportElement, listRef, readCustomNavState]);
+    viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+  });
 
   // Built from props after the last hook so the compiler can memoize the row context; a map
   // made before a hook would rebuild it, and re-render every row, on each streamed update.

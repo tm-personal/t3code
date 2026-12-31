@@ -41,10 +41,7 @@ export type CustomWhenScope =
   | "chat";
 
 export interface CustomKeyBinding {
-  /**
-   * Single chord (e.g. "alt+j", "hyper+s", "mod+shift+z") or
-   * space-separated 2-key sequence (e.g. "g g").
-   */
+  /** A single chord such as "alt+j" or "mod+shift+z". */
   readonly keys: string;
   readonly action: CustomKeyboardAction;
   readonly when: CustomWhenScope;
