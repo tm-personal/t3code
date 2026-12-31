@@ -1,15 +1,18 @@
 // oxlint-disable t3code/no-untranslated-copy -- personal custom frontend UI copy intentionally stays outside upstream i18n catalogs
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useMatches, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
+import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { useSidebar } from "../components/ui/sidebar";
 import { toastManager } from "../components/ui/toast";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useThreadActionMenu } from "../hooks/useThreadActionMenu";
+import { useThreadActions } from "../hooks/useThreadActions";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import { readProject, readThreadShell } from "../state/entities";
 import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
@@ -35,6 +38,7 @@ import {
   handleSidebarVimKey,
   stepVisibleThread,
   triggerActiveThreadRename,
+  type SidebarRowTriageAction,
 } from "./sidebarNav";
 import { getTimelineNavController } from "./timelineRegistry";
 import type { CustomKeyboardAction } from "./types";
@@ -100,6 +104,16 @@ export function CustomKeyboardController() {
     canShareWithGuest: false,
   });
 
+  const {
+    settleThread,
+    unsettleThread,
+    pinThread,
+    confirmAndUnpinThread,
+    snoozeThread,
+    unsnoozeThread,
+    archiveThread,
+  } = useThreadActions();
+
   const { defaultProjectRef, handleNewThread } = useHandleNewThread();
 
   const lastVisitedRef = useRef<{
@@ -122,6 +136,33 @@ export function CustomKeyboardController() {
       lastVisitedRef.current.current = activeThreadRef;
     }
   }, [activeThreadRef, activeThreadKey]);
+
+  const triageFocusedSidebarThread = useStableCallback(
+    (targetRef: ScopedThreadRef, action: SidebarRowTriageAction) => {
+      const shell = readThreadShell(targetRef);
+      if (!shell) return;
+      switch (action) {
+        case "settle":
+          void (shell.settledAt !== null ? unsettleThread(targetRef) : settleThread(targetRef));
+          return;
+        case "pin":
+          void (shell.pinnedAt !== null ? confirmAndUnpinThread(targetRef) : pinThread(targetRef));
+          return;
+        case "snooze":
+          if (effectiveSnoozed(shell, { now: new Date().toISOString() })) {
+            void unsnoozeThread(targetRef);
+          } else {
+            void requestCustomSnooze().then((choice) => {
+              if (choice) void snoozeThread(targetRef, choice.snoozedUntil);
+            });
+          }
+          return;
+        case "archive":
+          void archiveThread(targetRef);
+          return;
+      }
+    },
+  );
 
   const readLatestState = useStableCallback(() => ({
     activeThreadRef,
@@ -320,11 +361,12 @@ export function CustomKeyboardController() {
         if (handled) return;
       }
 
-      // Bare Vim navigation inside the Threads sidebar (j/k/h/l/gg/G///Esc).
+      // Bare Vim navigation & focused-row triage inside the Threads sidebar.
       if (
         handleSidebarVimKey(event, {
           ensureSidebarOpen: () => openSidebarFn(true),
           focusComposer,
+          onTriageThread: triageFocusedSidebarThread,
         })
       ) {
         return;
@@ -387,12 +429,27 @@ export function CustomKeyboardController() {
       exitConversationMode();
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [readLatestState]);
+  }, [readLatestState, triageFocusedSidebarThread]);
 
   if (!helpOpen) return null;
 
   const keymap = loadActiveCustomKeymap();
   const categories = Array.from(new Set(keymap.map((b) => b.category)));
+
+  // Group duplicate shortcuts pointing to the same action on a single cheat-sheet row.
+  const groupedByCategory = categories.map((category) => {
+    const byAction = new Map<CustomKeyboardAction, { description: string; keys: Array<string> }>();
+    for (const b of keymap) {
+      if (b.category !== category) continue;
+      const existing = byAction.get(b.action);
+      if (existing) {
+        existing.keys.push(b.keys);
+      } else {
+        byAction.set(b.action, { description: b.description, keys: [b.keys] });
+      }
+    }
+    return { category, rows: Array.from(byAction.entries()) };
+  });
 
   return (
     <div
@@ -420,25 +477,30 @@ export function CustomKeyboardController() {
         </div>
 
         <div className="space-y-4">
-          {categories.map((category) => (
+          {groupedByCategory.map(({ category, rows }) => (
             <div key={category}>
               <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
                 {category}
               </h3>
               <div className="divide-y divide-border/50 rounded-lg border border-border/60">
-                {keymap
-                  .filter((b) => b.category === category)
-                  .map((b) => (
-                    <div
-                      key={`${b.action}:${b.keys}`}
-                      className="flex items-center justify-between gap-4 px-3 py-1.5 text-xs"
-                    >
-                      <span className="text-foreground">{b.description}</span>
-                      <kbd className="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
-                        {b.keys}
-                      </kbd>
+                {rows.map(([action, row]) => (
+                  <div
+                    key={action}
+                    className="flex items-center justify-between gap-4 px-3 py-1.5 text-xs"
+                  >
+                    <span className="text-foreground">{row.description}</span>
+                    <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                      {row.keys.map((k) => (
+                        <kbd
+                          key={k}
+                          className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground"
+                        >
+                          {k}
+                        </kbd>
+                      ))}
                     </div>
-                  ))}
+                  </div>
+                ))}
               </div>
             </div>
           ))}
@@ -450,7 +512,7 @@ export function CustomKeyboardController() {
             <div className="divide-y divide-border/50 rounded-lg border border-border/60 text-xs">
               <div className="flex items-center justify-between gap-4 px-3 py-1.5">
                 <span className="text-foreground">
-                  Conversation: move caret, visual select, copy, exit to composer
+                  Conversation: caret nav, visual select, copy, exit to composer
                 </span>
                 <kbd className="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
                   hjkl / wb / 0$ / gg G / v V / y / Esc i
@@ -458,10 +520,18 @@ export function CustomKeyboardController() {
               </div>
               <div className="flex items-center justify-between gap-4 px-3 py-1.5">
                 <span className="text-foreground">
-                  Sidebar: move, collapse/expand, top/bottom, search, exit
+                  Sidebar nav: move, collapse/expand, top/bottom, search, exit
                 </span>
                 <kbd className="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
                   j k / h l / gg G / / / Esc
+                </kbd>
+              </div>
+              <div className="flex items-center justify-between gap-4 px-3 py-1.5">
+                <span className="text-foreground">
+                  Sidebar row triage: rename, settle, pin, snooze, archive, menu
+                </span>
+                <kbd className="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
+                  r / s / p / z / x / m
                 </kbd>
               </div>
               <div className="flex items-center justify-between gap-4 px-3 py-1.5">

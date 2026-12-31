@@ -9,6 +9,8 @@ import { isLatestRunSettled } from "../session-logic";
 import { readThreadShell } from "../state/entities";
 import { useUiStateStore } from "../uiStateStore";
 
+export type SidebarRowTriageAction = "settle" | "pin" | "snooze" | "archive";
+
 const SIDEBAR_AREA_SELECTOR = '[data-workspace-area="sidebar"]';
 
 let sidebarPendingG = false;
@@ -91,10 +93,20 @@ export function focusSidebarSearchInput(ensureSidebarOpen?: () => void): boolean
   return true;
 }
 
-/** Handles bare Vim navigation keys (j/k/h/l/gg/G///Esc) when a non-editable sidebar row is focused. */
+function focusedSidebarThreadRef(active: HTMLElement): ScopedThreadRef | null {
+  const item = active.closest<HTMLElement>("[data-thread-item]");
+  const key = item?.getAttribute("data-thread-item");
+  return key ? parseScopedThreadKey(key) : null;
+}
+
+/** Handles bare Vim navigation and direct row triage inside the focused Threads sidebar. */
 export function handleSidebarVimKey(
   event: KeyboardEvent,
-  callbacks: { ensureSidebarOpen: () => void; focusComposer: () => void },
+  callbacks: {
+    ensureSidebarOpen: () => void;
+    focusComposer: () => void;
+    onTriageThread: (ref: ScopedThreadRef, action: SidebarRowTriageAction) => void;
+  },
 ): boolean {
   if (event.metaKey || event.ctrlKey || event.altKey) return false;
   const active = document.activeElement as HTMLElement | null;
@@ -166,6 +178,55 @@ export function handleSidebarVimKey(
       event.stopPropagation();
       focusSidebarSearchInput(callbacks.ensureSidebarOpen);
       return true;
+    case "r": {
+      const row = active.closest<HTMLElement>("[data-sidebar-row]");
+      if (!row) return false;
+      event.preventDefault();
+      event.stopPropagation();
+      row.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "F2",
+          code: "F2",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      return true;
+    }
+    case "m": {
+      const row = active.closest<HTMLElement>("[data-sidebar-row]");
+      if (!row) return false;
+      event.preventDefault();
+      event.stopPropagation();
+      const rect = row.getBoundingClientRect();
+      row.dispatchEvent(
+        new PointerEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          clientX: rect.left + Math.min(rect.width / 2, 120),
+          clientY: rect.top + rect.height / 2,
+          button: -1,
+        }),
+      );
+      return true;
+    }
+    case "s":
+    case "p":
+    case "z":
+    case "x": {
+      const threadRef = focusedSidebarThreadRef(active);
+      if (!threadRef) return false;
+      event.preventDefault();
+      event.stopPropagation();
+      const actionMap: Record<"s" | "p" | "z" | "x", SidebarRowTriageAction> = {
+        s: "settle",
+        p: "pin",
+        z: "snooze",
+        x: "archive",
+      };
+      callbacks.onTriageThread(threadRef, actionMap[key]);
+      return true;
+    }
     case "Escape":
       event.preventDefault();
       event.stopPropagation();

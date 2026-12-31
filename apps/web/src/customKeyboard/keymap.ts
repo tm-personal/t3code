@@ -4,31 +4,52 @@ import type { CustomKeyBinding, CustomKeyboardAction, CustomWhenScope } from "./
 
 const CUSTOM_KEYMAP_STORAGE_KEY = "t3code_custom_keymap_overrides_v1";
 
-/** Glove80-optimized keymap (`hyper` = Cmd+Ctrl+Opt+Shift, `alt` = Option, `mod` = Cmd on macOS). */
+/** Glove80 home-row-mod keymap (Hyper kept free for OS; `alt` = Option, `ctrl+alt` = adjacent home-row pair). */
 export const DEFAULT_CUSTOM_KEYMAP: ReadonlyArray<CustomKeyBinding> = [
   {
-    keys: "hyper+s",
+    keys: "alt+s",
     action: "focus.sidebar",
     when: "global",
-    description: "Focus Threads sidebar (j/k/h/l/gg/G///Esc inside)",
+    description: "Focus Threads sidebar (hjkl/gg/G///r/s/p/z/x/m/Esc inside)",
     category: "Focus",
   },
   {
-    keys: "hyper+v",
+    keys: "alt+d",
     action: "focus.conversation",
     when: "global",
     description: "Focus conversation (caret nav, v/V visual select, y copy, Esc/i exit)",
     category: "Focus",
   },
   {
-    keys: "hyper+c",
+    keys: "alt+v",
+    action: "focus.conversation",
+    when: "global",
+    description: "Focus conversation (caret nav, v/V visual select, y copy, Esc/i exit)",
+    category: "Focus",
+  },
+  {
+    keys: "alt+f",
     action: "focus.composer",
     when: "global",
     description: "Focus composer prompt input",
     category: "Focus",
   },
   {
-    keys: "alt+/",
+    keys: "alt+c",
+    action: "focus.composer",
+    when: "global",
+    description: "Focus composer prompt input",
+    category: "Focus",
+  },
+  {
+    keys: "ctrl+alt+f",
+    action: "focus.sidebarSearch",
+    when: "global",
+    description: "Filter threads in sidebar",
+    category: "Focus",
+  },
+  {
+    keys: "alt+e",
     action: "focus.sidebarSearch",
     when: "global",
     description: "Filter threads in sidebar",
@@ -50,21 +71,49 @@ export const DEFAULT_CUSTOM_KEYMAP: ReadonlyArray<CustomKeyBinding> = [
     category: "Threads",
   },
   {
-    keys: "hyper+i",
+    keys: "ctrl+alt+i",
     action: "thread.nextAttention",
     when: "global",
     description: "Next thread needing attention (approval / input / failure / plan / unread)",
     category: "Threads",
   },
   {
-    keys: "hyper+o",
+    keys: "ctrl+i",
+    action: "thread.nextAttention",
+    when: "global",
+    description: "Next thread needing attention (approval / input / failure / plan / unread)",
+    category: "Threads",
+  },
+  {
+    keys: "ctrl+alt+o",
     action: "thread.prevAttention",
     when: "global",
     description: "Previous thread needing attention",
     category: "Threads",
   },
   {
-    keys: "hyper+b",
+    keys: "ctrl+o",
+    action: "thread.prevAttention",
+    when: "global",
+    description: "Previous thread needing attention",
+    category: "Threads",
+  },
+  {
+    keys: "alt+u",
+    action: "thread.recentSwitch",
+    when: "global",
+    description: "Toggle between current and previous thread",
+    category: "Threads",
+  },
+  {
+    keys: "ctrl+alt+u",
+    action: "thread.recentSwitch",
+    when: "global",
+    description: "Toggle between current and previous thread",
+    category: "Threads",
+  },
+  {
+    keys: "ctrl+alt+b",
     action: "thread.recentSwitch",
     when: "global",
     description: "Toggle between current and previous thread",
@@ -78,7 +127,7 @@ export const DEFAULT_CUSTOM_KEYMAP: ReadonlyArray<CustomKeyBinding> = [
     category: "Threads",
   },
   {
-    keys: "hyper+a",
+    keys: "ctrl+alt+a",
     action: "palette.newThreadInProject",
     when: "global",
     description: "Pick project for new thread",
@@ -86,24 +135,38 @@ export const DEFAULT_CUSTOM_KEYMAP: ReadonlyArray<CustomKeyBinding> = [
   },
 
   {
-    keys: "hyper+z",
+    keys: "alt+r",
+    action: "thread.rename",
+    when: "global",
+    description: "Rename current thread",
+    category: "Triage",
+  },
+  {
+    keys: "ctrl+alt+s",
     action: "thread.snoozeToggle",
     when: "global",
     description: "Snooze current thread (or wake if already snoozed)",
     category: "Triage",
   },
   {
-    keys: "hyper+x",
+    keys: "ctrl+alt+z",
+    action: "thread.snoozeToggle",
+    when: "global",
+    description: "Snooze current thread (or wake if already snoozed)",
+    category: "Triage",
+  },
+  {
+    keys: "ctrl+alt+d",
     action: "thread.archive",
     when: "global",
     description: "Archive current thread",
     category: "Triage",
   },
   {
-    keys: "hyper+r",
-    action: "thread.rename",
+    keys: "ctrl+alt+x",
+    action: "thread.archive",
     when: "global",
-    description: "Rename current thread",
+    description: "Archive current thread",
     category: "Triage",
   },
 
@@ -122,14 +185,28 @@ export const DEFAULT_CUSTOM_KEYMAP: ReadonlyArray<CustomKeyBinding> = [
     category: "Conversation",
   },
   {
-    keys: "hyper+j",
+    keys: "ctrl+alt+j",
     action: "conversation.nextTurn",
     when: "chat",
     description: "Jump to next message turn (works from composer)",
     category: "Conversation",
   },
   {
-    keys: "hyper+k",
+    keys: "ctrl+j",
+    action: "conversation.nextTurn",
+    when: "chat",
+    description: "Jump to next message turn (works from composer)",
+    category: "Conversation",
+  },
+  {
+    keys: "ctrl+alt+k",
+    action: "conversation.prevTurn",
+    when: "chat",
+    description: "Jump to previous message turn (works from composer)",
+    category: "Conversation",
+  },
+  {
+    keys: "ctrl+k",
     action: "conversation.prevTurn",
     when: "chat",
     description: "Jump to previous message turn (works from composer)",
@@ -137,14 +214,14 @@ export const DEFAULT_CUSTOM_KEYMAP: ReadonlyArray<CustomKeyBinding> = [
   },
 
   {
-    keys: "hyper+m",
+    keys: "ctrl+alt+v",
     action: "composer.vim.toggle",
     when: "global",
     description: "Toggle composer Vim mode on/off",
     category: "Composer & Help",
   },
   {
-    keys: "hyper+/",
+    keys: "ctrl+alt+h",
     action: "customKeyboard.toggleHelp",
     when: "global",
     description: "Show / hide custom keyboard shortcuts cheat sheet",
@@ -257,7 +334,7 @@ const CODE_TO_BASE_KEY: Record<string, string> = {
 };
 
 function eventBaseKey(event: KeyboardEvent): string {
-  // On macOS, Option/Hyper chords emit composed glyphs or "Dead" in event.key, so match physical code first.
+  // On macOS, Option chords emit composed glyphs or "Dead" in event.key, so match physical code first.
   if (event.altKey && event.code) {
     if (event.code.startsWith("Key") && event.code.length === 4) {
       return event.code.slice(3).toLowerCase();

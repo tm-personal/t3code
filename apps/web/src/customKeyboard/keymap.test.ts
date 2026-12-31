@@ -20,41 +20,40 @@ function fakeEvent(partial: Partial<KeyboardEvent>): KeyboardEvent {
 }
 
 describe("customKeyboard keymap", () => {
-  it("compiles every entry in DEFAULT_CUSTOM_KEYMAP cleanly", () => {
+  it("compiles every entry in DEFAULT_CUSTOM_KEYMAP cleanly with no Hyper bindings", () => {
     const compiled = compileBindings(DEFAULT_CUSTOM_KEYMAP);
     expect(compiled.length).toBe(DEFAULT_CUSTOM_KEYMAP.length);
+    for (const entry of DEFAULT_CUSTOM_KEYMAP) {
+      expect(entry.keys.toLowerCase()).not.toContain("hyper");
+    }
   });
 
-  it("matches hyper+ chords across all four modifiers via physical key code", () => {
-    const chord = parseChord("hyper+v")!;
+  it("matches ctrl+alt home-row combos on macOS via physical key code", () => {
+    const chord = parseChord("ctrl+alt+s")!;
     expect(chord).toEqual({
-      key: "v",
-      metaKey: true,
+      key: "s",
+      metaKey: false,
       ctrlKey: true,
       altKey: true,
-      shiftKey: true,
+      shiftKey: false,
       modKey: false,
     });
 
-    const macHyperV = fakeEvent({
-      key: "◊",
-      code: "KeyV",
-      metaKey: true,
+    const macCtrlOptS = fakeEvent({
+      key: "ß",
+      code: "KeyS",
       ctrlKey: true,
       altKey: true,
-      shiftKey: true,
     });
-    expect(matchesChord(macHyperV, chord, "MacIntel")).toBe(true);
+    expect(matchesChord(macCtrlOptS, chord, "MacIntel")).toBe(true);
 
-    const missingCtrl = fakeEvent({
-      key: "◊",
-      code: "KeyV",
-      metaKey: true,
+    const optOnlyS = fakeEvent({
+      key: "ß",
+      code: "KeyS",
       ctrlKey: false,
       altKey: true,
-      shiftKey: true,
     });
-    expect(matchesChord(missingCtrl, chord, "MacIntel")).toBe(false);
+    expect(matchesChord(optOnlyS, chord, "MacIntel")).toBe(false);
   });
 
   it("matches macOS Option+letter including dead keys like Option+i via event.code", () => {
