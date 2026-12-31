@@ -1,4 +1,5 @@
 import { useNativeFileDrag } from "../useNativeFileDrag";
+import { ComposerVimExtension } from "../customKeyboard/composerVimExtension";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { useAtomValue } from "@effect/atom-react";
 import { documentChipKindForFileName } from "~/pierre-icons";
@@ -1223,6 +1224,7 @@ function createComposerExtensions(richText: boolean) {
           }),
         ]
       : []),
+    ComposerVimExtension,
   ];
 }
 

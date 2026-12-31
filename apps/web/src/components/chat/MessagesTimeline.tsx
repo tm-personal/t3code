@@ -1,4 +1,5 @@
 import { readAloudController } from "../../speech/readAloud";
+import { useTimelineNavController } from "../../customKeyboard/timelineRegistry";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
 import { toastReadAloudError } from "./ReadAloudButton";
@@ -1319,6 +1320,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
       setTimelineViewportElement(null);
     };
   };
+
+  useTimelineNavController({
+    viewport: timelineViewportElement,
+    listRef,
+    minimapItems,
+    minimapCurrentIndex,
+    navigateTimeline,
+    viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+  });
 
   // Built from props after the last hook so the compiler can memoize the row context; a map
   // made before a hook would rebuild it, and re-render every row, on each streamed update.
