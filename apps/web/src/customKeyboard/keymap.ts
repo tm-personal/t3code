@@ -106,13 +106,6 @@ export const DEFAULT_CUSTOM_KEYMAP: ReadonlyArray<CustomKeyBinding> = [
     category: "Threads",
   },
   {
-    keys: "ctrl+alt+u",
-    action: "thread.recentSwitch",
-    when: "global",
-    description: "Toggle between current and previous thread",
-    category: "Threads",
-  },
-  {
     keys: "ctrl+alt+b",
     action: "thread.recentSwitch",
     when: "global",
